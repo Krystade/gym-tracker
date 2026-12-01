@@ -3,6 +3,7 @@ import type { SetEntry } from '../types';
 import { addDays } from '../analytics';
 import { HALF_LIVES, painFit, painRisk, zoneOf } from './pain';
 import { painLog, PAIN_LIFTS, type PainTruth } from './painSim.sample';
+import { rng } from './num';
 
 const set = (over: Partial<SetEntry>): SetEntry => ({ id: `s${Math.random()}`, date: '2026-09-01', seq: 0, exercise: 'Cable Pushdown', setNo: 1, weight: 50, reps: 10, flags: [], source: 't', ...over });
 const last = (es: readonly SetEntry[]) => es.reduce((a, e) => (e.date > a ? e.date : a), '');
@@ -134,8 +135,11 @@ describe('the calibration toward his overall rate (round 69: risks above ½ ran 
     const f = painFit(entries), d = addDays(last(entries), 2);
     for (const name of [...PAIN_LIFTS.map((l) => l.name), 'Skullcrusher']) {
       const r = f.risk(name, d);
-      expect(r.p, name).toBeCloseTo(f.base + f.lambda * (r.raw - f.base), 12);
-      expect(Math.abs(r.p - f.base)).toBeLessThanOrEqual(Math.abs(r.raw - f.base) + 1e-12);
+      expect(r.cal, name).toBeCloseTo(f.base + f.lambda * (r.raw - f.base), 12);
+      expect(Math.abs(r.cal - f.base)).toBeLessThanOrEqual(Math.abs(r.raw - f.base) + 1e-12);
+      // Sessions 3–4 days apart: the region load of the two days before never varies, so the context term does nothing.
+      expect(f.context.beta).toBe(0);
+      expect(r.p).toBe(r.cal);
     }
   });
   it('on logs pain behaves as the model says, it leaves the risk almost as it was and costs nothing on sessions it hasn’t seen', () => {
@@ -155,5 +159,70 @@ describe('the calibration toward his overall rate (round 69: risks above ½ ran 
     }
     expect(n).toBeGreaterThan(200);
     expect(cal / n).toBeLessThan(raw / n + 0.001);
+  });
+});
+
+describe('the context term: the region’s load on the two days before (round 69: what came before the lift, not only pain history)', () => {
+  // Synthetic: a lifter trains on a random 45 % of days, an elbow lift and a shoulder lift, 3 sets each. The elbow lift hurts
+  // with probability lo, or hi when the elbow was loaded on either of the two days before; no pain history effect at all.
+  const day = (n: number) => new Date(Date.UTC(2025, 0, 6) + n * 864e5).toISOString().slice(0, 10);
+  function loadLog(seed: number, lo: number, hi: number, days = 500) {
+    const r = rng(seed);
+    const entries: SetEntry[] = [];
+    const trained: number[] = [];
+    let seq = 0;
+    for (let d = 0; d < days; d++) {
+      if (r.next() >= 0.45) continue;
+      const loaded = trained.some((t) => t >= d - 2);
+      const hurt = r.next() < (loaded ? hi : lo);
+      for (const exercise of ['Cable Pushdown', 'DB Lateral Raise']) for (let s = 0; s < 3; s++) {
+        const pain = exercise === 'Cable Pushdown' && hurt && s === 2;
+        entries.push(set({ id: `ctx|${seed}|${d}|${exercise}|${s}`, date: day(d), seq: seq++, exercise, setNo: s + 1, flags: pain ? ['pain'] : [] }));
+      }
+      trained.push(d);
+    }
+    return entries;
+  }
+  it('learns that load on the two days before raises the risk, and moves the risk by it; the pain history alone (cal) barely does', () => {
+    const entries = loadLog(7, 0.03, 0.3);
+    const f = painFit(entries);
+    expect(f.context.beta).toBeGreaterThan(0.15);
+    expect(f.context.beta).toBeLessThan(1); // held toward none by its prior
+    // The same log, asked for the day after its last session (elbow loaded) and four days later (not).
+    const end = last(entries);
+    const after = f.risk('Cable Pushdown', addDays(end, 1)), rest = f.risk('Cable Pushdown', addDays(end, 4));
+    expect(after.p - rest.p).toBeGreaterThan(0.03);
+    expect(Math.abs(after.cal - rest.cal)).toBeLessThan(0.01);
+    // A knee lift's risk reads its own region's load (none on this log), not the elbow's.
+    const knee = f.risk('Leg Extension', addDays(end, 1));
+    expect(knee.p).toBeLessThanOrEqual(knee.cal + 1e-12);
+  });
+  it('out of sample it predicts better than the pain history alone when load matters, and costs almost nothing when it doesn’t', () => {
+    const score = (lo: number, hi: number) => {
+      let withCtx = 0, alone = 0, n = 0;
+      for (let seed = 1; seed <= 3; seed++) {
+        const entries = loadLog(seed, lo, hi, 600);
+        const dates = [...new Set(entries.map((e) => e.date))];
+        for (const d of dates.slice(120).filter((_, i) => i % 3 === 0)) {
+          const r = painRisk(entries.filter((e) => e.date < d), 'Cable Pushdown', d);
+          const y = entries.some((e) => e.date === d && e.exercise === 'Cable Pushdown' && e.flags.includes('pain')) ? 1 : 0;
+          withCtx += (r.p - y) ** 2; alone += (r.cal - y) ** 2; n++;
+        }
+      }
+      return { withCtx: withCtx / n, alone: alone / n };
+    };
+    const real = score(0.03, 0.3);
+    expect(real.withCtx).toBeLessThan(real.alone - 0.002);
+    const none = score(0.1, 0.1);
+    expect(none.withCtx).toBeLessThan(none.alone + 0.001);
+  });
+  it('warm-ups and partials are not load; a log with no pain leaves the risk as the pain history says', () => {
+    const entries = loadLog(3, 0.03, 0.3).map((e) => (e.exercise === 'Cable Pushdown' ? e : { ...e, flags: [...e.flags, 'warmup' as const] }));
+    expect(painFit(entries).context.beta).toBeGreaterThan(0); // the elbow lift's own sets still count
+    const clean = loadLog(3, 0, 0).map((e) => ({ ...e, flags: [] }));
+    const f = painFit(clean);
+    expect(f.context.beta).toBe(0);
+    const r = f.risk('Cable Pushdown', addDays(last(clean), 1));
+    expect(r.p).toBe(r.cal);
   });
 });

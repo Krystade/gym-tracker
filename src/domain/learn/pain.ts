@@ -1,9 +1,9 @@
 import { addDays } from '../analytics';
 import { isCardio, isCardioEntry } from '../cardio';
-import { likelyRegion } from '../care';
+import { likelyRegion, loadsRegion } from '../care';
 import { liftKey } from '../ids';
 import { byOrderDone, perLog, learnable } from '../stats';
-import { hurts, type SetEntry } from '../types';
+import { hurts, type Region, type SetEntry } from '../types';
 import { dayOf } from './capacity';
 import { logBefore } from './index';
 import { betaCdf } from './num';
@@ -32,6 +32,15 @@ import { betaCdf } from './num';
 // the next day, through the lift that hurt: one more lift-session for that lift on that day, with pain if still sore or worse,
 // without if it settled (c: the weight of one look). So the fit learns from it like any session (b): pain that settles every time
 // fades the risk, pain that lingers keeps it up. An answer counts only from its morning on (never before it could be given).
+// What came before the lift (round 69, owner 2026-11-29: not only pain history): one context term on the calibrated risk's log
+// odds, logit p'' = logit p' + β·(x − x̄), x = ln(1 + the working sets that loaded the lift's region, care.loadsRegion,
+// on the CONTEXT_DAYS days before), x̄ its mean in the fit. β (b) is the MAP of a logistic regression on the lift-sessions in the fit
+// (morning looks left out), each with its own calibrated p' as the offset, under a N(0, CONTEXT_PRIOR_SD²) prior (c: pain events
+// are few, so the term is held hard toward none). Chosen by a walk-forward backtest (scripts/backtest-pain-context.ts) over the
+// terms the owner named: the region's sets earlier the same day, over 2 and 3 days and faded over two weeks, the days since the
+// region was loaded, the recovery deficit (learn/recovery), the lift's place in the session, and (as a ceiling, known only after
+// the lift) its sets and top load. Only the region's last 2–3 days lowered both the Brier score and the log loss in both halves
+// of the log. It is predictive, not causal: its sign is whatever the log says.
 
 /**
  * (a) The pain-monitoring model's zones (Silbernagel & Crossley 2015, JOSPT 45:876, fig. 10: 0–2 safe, 2–5 acceptable, above 5
@@ -57,9 +66,33 @@ const SHRINK_PULL = 1;
 const MAXD = 4000;
 const FADE = HALF_LIVES.map((h) => { const t = new Float64Array(MAXD + 1); for (let d = 0; d <= MAXD; d++) t[d] = 2 ** (-d / h); return t; });
 const fade = (hi: number, d: number) => (d > MAXD ? 0 : FADE[hi][Math.max(0, d)]);
+/** Days before a lift-session whose region load is the context term (see the header). */
+export const CONTEXT_DAYS = 2;
+/** Prior SD of the context term's β, log odds per unit of ln(1 + sets) (c: hard toward none; at one prior SD, twice the sets moves the odds by about ×1.2). */
+export const CONTEXT_PRIOR_SD = 0.25;
+const logit = (p: number) => { const q = Math.min(1 - 1e-9, Math.max(1e-9, p)); return Math.log(q / (1 - q)); };
+const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
+/** A set that counts as load: any lifting set but a warm-up or a partial. */
+const loads = (e: SetEntry) => !e.flags.includes('warmup') && !e.flags.includes('partial');
 
-/** One lift's sessions on one day: its index, its region's, the day and whether any set hurt. */
-interface Event { lift: number; region: number; day: number; y: number }
+/** One lift's sessions on one day: its index, its region's, the day and whether any set hurt; `morning`: a next-morning look. */
+interface Event { lift: number; region: number; day: number; y: number; morning?: true }
+
+/** Each day's load-bearing sets' lift names (see `loads`), by day number: what the context term counts. */
+type DayLoad = Map<number, string[]>;
+const regionMemo = new Map<string, boolean>();
+const loadsR = (exercise: string, region: Region) => {
+  const k = `${exercise}|${region}`;
+  let v = regionMemo.get(k);
+  if (v === undefined) { if (regionMemo.size > 5000) regionMemo.clear(); regionMemo.set(k, v = loadsRegion(exercise, region)); }
+  return v;
+};
+/** The context term's raw value: ln(1 + the sets loading `region` on the CONTEXT_DAYS days before `day`). */
+function regionLoad(load: DayLoad, region: Region, day: number): number {
+  let n = 0;
+  for (let d = day - CONTEXT_DAYS; d < day; d++) for (const ex of load.get(d) ?? []) if (loadsR(ex, region)) n++;
+  return Math.log1p(n);
+}
 
 /** The next morning's answer on a pain set as an outcome: 1 still sore or worse, 0 settled, null none (or skipped). */
 const morningY = (e: SetEntry): number | null => (!e.morning || e.morning === 'skipped' ? null : e.morning === 'settled' ? 0 : 1);
@@ -69,14 +102,15 @@ const morningY = (e: SetEntry): number | null => (!e.morning || e.morning === 's
  * one more, first thing on the day after (see the header). `upTo`: the last day an answer may count on (a risk asked for a day
  * leaves out the mornings after it); none: all.
  */
-function eventsOf(entries: readonly SetEntry[], upTo = Infinity): { ev: Event[]; keys: string[]; regions: string[] } {
+function eventsOf(entries: readonly SetEntry[], upTo = Infinity): { ev: Event[]; keys: string[]; regions: Region[]; load: DayLoad } {
   const byDate = new Map<string, SetEntry[]>();
+  const load: DayLoad = new Map();
   for (const e of entries) {
     if (isCardioEntry(e) || isCardio(e.exercise)) continue;
     const d = byDate.get(e.date);
     if (d) d.push(e); else byDate.set(e.date, [e]);
   }
-  const keys: string[] = [], regions: string[] = [], regionOf: number[] = [];
+  const keys: string[] = [], regions: Region[] = [], regionOf: number[] = [];
   const lix = new Map<string, number>(), rix = new Map<string, number>();
   const ev: Event[] = [];
   let mornings: Event[] = [];
@@ -90,6 +124,7 @@ function eventsOf(entries: readonly SetEntry[], upTo = Infinity): { ev: Event[];
     const day = dayOf(date);
     flush(day + 1); // the mornings after earlier days, this one's included: before its sessions
     const at = new Map<number, Event>();
+    load.set(day, byDate.get(date)!.filter(loads).map((e) => e.exercise));
     for (const e of byDate.get(date)!.sort(byOrderDone)) {
       const k = liftKey(e.exercise);
       let l = lix.get(k);
@@ -109,12 +144,12 @@ function eventsOf(entries: readonly SetEntry[], upTo = Infinity): { ev: Event[];
       }
     }
     if (answers.size) {
-      for (const [l, y] of answers) mornings.push({ lift: l, region: regionOf[l], day: day + 1, y });
+      for (const [l, y] of answers) mornings.push({ lift: l, region: regionOf[l], day: day + 1, y, morning: true });
       answers.clear();
     }
   }
   flush(Infinity);
-  return { ev, keys, regions };
+  return { ev, keys, regions, load };
 }
 
 export interface PainRisk {
@@ -126,6 +161,8 @@ export interface PainRisk {
   worse: number;
   /** p before the calibration (see fitPain): the grid's own. */
   raw: number;
+  /** p after the calibration, before the context term (see the header). */
+  cal: number;
 }
 export interface PainFit {
   /** Lift-sessions and those with pain. */
@@ -140,6 +177,8 @@ export interface PainFit {
   trace: { p: number; y: number }[];
   /** How far a risk is kept from his overall rate (1: as the grid says, 0: his rate alone): the calibration (see fitPain). */
   lambda: number;
+  /** The context term (see the header): β (log odds per unit of x), x's mean and SD over the lift-sessions it was fitted on. */
+  context: { beta: number; mu: number; sd: number };
   /** The risk for a lift's session on `date` (on or after the log's last day). */
   risk(exercise: string, date: string): PainRisk;
 }
@@ -147,7 +186,7 @@ export interface PainFit {
 /** The fit (see the header). Pure: the same log gives the same result. `upTo`: as eventsOf (a day number, dayOf). */
 export function fitPain(entries: readonly SetEntry[], upTo = Infinity): PainFit {
   entries = learnable(entries); // the log without sets marked not used (stats.learnable)
-  const { ev, keys, regions } = eventsOf(entries, upTo);
+  const { ev, keys, regions, load } = eventsOf(entries, upTo);
   const S = ev.length, L = keys.length, R = regions.length;
   // The person's rate before each session, and its log score alone (the flat baseline).
   const piP = new Float64Array(S);
@@ -234,12 +273,39 @@ export function fitPain(entries: readonly SetEntry[], upTo = Infinity): PainFit 
     for (let s = 0; s < S; s++) { const d = t[s].p - piP[s]; num += d * (t[s].y - piP[s]); den += d * d; }
     return (lambda = Math.min(1, Math.max(0, num / den)));
   };
+  // The context term (see the header): β by Newton on the penalised log likelihood, the offsets the calibrated trace.
+  let ctx: { beta: number; mu: number; sd: number } | null = null;
+  const context = () => {
+    if (ctx) return ctx;
+    const t = traced(), k = shrink();
+    const xs: number[] = [], off: number[] = [], ys: number[] = [];
+    for (let s = 0; s < S; s++) {
+      const x = ev[s];
+      if (x.morning) continue;
+      xs.push(regionLoad(load, regions[x.region], x.day)); off.push(logit(piP[s] + k * (t[s].p - piP[s]))); ys.push(x.y);
+    }
+    const n = xs.length, mu = n ? xs.reduce((a, b) => a + b, 0) / n : 0;
+    const sd = n ? Math.sqrt(xs.reduce((a, b) => a + (b - mu) ** 2, 0) / n) : 0;
+    let beta = 0;
+    if (sd > 1e-9 && ys.some((y) => y)) {
+      const z = xs.map((x) => x - mu), v = CONTEXT_PRIOR_SD ** 2;
+      for (let it = 0; it < 50; it++) {
+        let g = -beta / v, h = 1 / v;
+        for (let i = 0; i < n; i++) { const p = sigmoid(off[i] + beta * z[i]); g += (ys[i] - p) * z[i]; h += p * (1 - p) * z[i] * z[i]; }
+        const step = g / h;
+        beta += step;
+        if (Math.abs(step) < 1e-12) break;
+      }
+    }
+    return (ctx = { beta, mu, sd });
+  };
   // A screen asks for the same lift on the same day many times (every render): each once.
   const asked = new Map<string, PainRisk>();
   const fit: PainFit = {
     sessions: S, pains: A, base, h, logScore, flatScore: flat,
     get trace() { return traced(); },
     get lambda() { return shrink(); },
+    get context() { return context(); },
     risk(exercise, date) {
       const memo = `${liftKey(exercise)}|${date}`;
       const hit = asked.get(memo);
@@ -264,7 +330,13 @@ export function fitPain(entries: readonly SetEntry[], upTo = Infinity): PainFit 
       }
       // Calibrated toward his overall rate (see λ above); its SD shrinks by the same factor, the lift-against-family odds don't move.
       const k = shrink();
-      const out = { p: base + k * (p - base), sd: k * Math.sqrt(Math.max(0, m2 - p * p)), worse, raw: p };
+      const cal = base + k * (p - base), sdCal = k * Math.sqrt(Math.max(0, m2 - p * p));
+      // Then the context term on its log odds (see the header); the SD through the same map (its slope at the point).
+      const c = context();
+      const zx = c.sd > 1e-9 ? regionLoad(load, likelyRegion(exercise), day) - c.mu : 0;
+      const pc = c.beta === 0 ? cal : sigmoid(logit(cal) + c.beta * zx);
+      const slope = cal > 0 && cal < 1 ? (pc * (1 - pc)) / (cal * (1 - cal)) : 1;
+      const out = { p: pc, sd: sdCal * slope, worse, raw: p, cal };
       if (asked.size > 500) asked.clear();
       asked.set(memo, out);
       return out;
