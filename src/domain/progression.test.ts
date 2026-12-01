@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SetEntry } from './types';
-import { awayFitOf, defaultSettings, estimateRir, isProgressionSet, isTest, isWorking, nextTarget, priorE1rm, rirOffset, settingsKey, TARGET_RULES } from './progression';
+import { awayFitOf, defaultSettings, dialIn, estimateRir, isProgressionSet, isTest, isWorking, nextTarget, OLD_TARGET_RULES, priorE1rm, rirOffset, settingsKey, TARGET_RULES } from './progression';
 import { addDays } from './analytics';
 import { prKinds } from './records';
 
@@ -11,9 +11,9 @@ const s = (date: string, setNo: number, weight: number, reps: number | null, ove
 const S = { key: 'curl', repMin: 8, repMax: 12, increment: 5 };
 
 describe('settings', () => {
-  it('defaults isolation lifts to 10-15 and compounds to 8-12', () => {
-    expect(defaultSettings('Incline DB Curl')).toMatchObject({ repMin: 10, repMax: 15, increment: 5 });
-    expect(defaultSettings('Cable Pushdown')).toMatchObject({ repMin: 10, repMax: 15 });
+  it('defaults isolation lifts and compounds alike to 8-12 (round 69: isolation was 10-15)', () => {
+    expect(defaultSettings('Incline DB Curl')).toMatchObject({ repMin: 8, repMax: 12, increment: 5 });
+    expect(defaultSettings('Cable Pushdown')).toMatchObject({ repMin: 8, repMax: 12 });
     expect(defaultSettings('Bench Press')).toMatchObject({ repMin: 8, repMax: 12 });
     expect(settingsKey('  Bench   press ')).toBe('bench press');
   });
@@ -81,8 +81,22 @@ describe('nextTarget', () => {
     expect(nextTarget([], 'Curl', S, '2026-01-08')).toBeNull();
   });
   it('caps rep targets at the top of the range', () => {
-    const e = [s('2026-01-01', 1, 30, 11, { rir: 3 }), s('2026-01-01', 2, 30, 12, { rir: 3 })];
+    const e = [s('2026-01-01', 1, 30, 11, { rir: 2 }), s('2026-01-01', 2, 30, 12, { rir: 0 })];
     expect(nextTarget(e, 'Curl', S, '2026-01-08')).toMatchObject({ kind: 'reps', perSet: [12, 12] });
+  });
+  it('one topped session is enough when its sets averaged 2+ in reserve (round 69); 0–1 or none, two sessions', () => {
+    const one = (rir: (number | undefined)[]) => rir.map((r, i) => s('2026-01-01', i + 1, 30, [12, 12, 11][i], r != null ? { rir: r } : {}));
+    // Topped by its actual reps (35 of 36, every set 8+), 3 and 2 and 1 in reserve: 2 on average, so up now.
+    const t = nextTarget(one([3, 2, 1]), 'Curl', S, '2026-01-08')!;
+    expect(t).toMatchObject({ kind: 'increase', weight: 35, toppedOnce: { rir: 2 } });
+    expect(t.parts.find((p) => p.key === 'progress')!.what).toBe('Range topped last time, 2 in reserve on average');
+    // 1 in reserve on average, or none logged: topped once, so the same weight again.
+    expect(nextTarget(one([1, 1, 1]), 'Curl', S, '2026-01-08')).toMatchObject({ kind: 'reps', weight: 30 });
+    expect(nextTarget(one([undefined, undefined, undefined]), 'Curl', S, '2026-01-08')).toMatchObject({ kind: 'reps', weight: 30 });
+    // Reserve never counts as reps: 11, 11, 10 at 4+ in reserve is 32 of 34, not topped.
+    expect(nextTarget([11, 11, 10].map((r, i) => s('2026-01-01', i + 1, 30, r, { rir: 4 })), 'Curl', S, '2026-01-08')).toMatchObject({ kind: 'reps', weight: 30 });
+    // The old rules: two sessions always.
+    expect(nextTarget(one([3, 2, 1]), 'Curl', S, '2026-01-08', null, false, OLD_TARGET_RULES)).toMatchObject({ kind: 'reps', weight: 30 });
   });
   it('goes up once total reps at the top weight reach sets × top of range − 2, two sessions running', () => {
     const day = (...reps: number[]) => twice(reps.map((r, i) => s('2026-01-01', i + 1, 30, r)));
@@ -260,9 +274,9 @@ describe('nextTarget with the sets the plan has today (owner, 2026-10-19)', () =
   });
 
   it('goes up when the best N are at the top of the range two sessions running, and says so for N sets', () => {
-    const log = [...lift('Cable Pushdown', '2026-10-12', 120, [15, 15, 9]), ...lift('Cable Pushdown', '2026-10-15', 120, [15, 15, 9])];
-    expect(at(log, 'Cable Pushdown')).toMatchObject({ kind: 'reps', reps: 9 });
-    expect(at(log, 'Cable Pushdown', 2)).toMatchObject({ kind: 'increase', weight: 125, reps: 10, done: { total: 30, sets: 2 } });
+    const log = [...lift('Cable Pushdown', '2026-10-12', 120, [12, 12, 7]), ...lift('Cable Pushdown', '2026-10-15', 120, [12, 12, 7])];
+    expect(at(log, 'Cable Pushdown')).toMatchObject({ kind: 'reps', reps: 7 });
+    expect(at(log, 'Cable Pushdown', 2)).toMatchObject({ kind: 'increase', weight: 125, reps: 8, done: { total: 24, sets: 2 } });
   });
 
   it('reaches the program’s rows and the card through suggest', async () => {
@@ -281,7 +295,7 @@ describe('per-set rep targets (owner, 2026-10-28): last time’s same set again,
       ...(o.rir?.[i] != null && { rir: o.rir[i] }),
       ...(o.targets && { target: { weight: 120, reps: o.targets[Math.min(i, o.targets.length - 1)], sets: o.targets.length } }),
     }));
-  const st = defaultSettings('Cable Pushdown'); // 10–15
+  const st = defaultSettings('Cable Pushdown'); // 8–12
   const t = (log: SetEntry[], planned?: number | null) => nextTarget(log, 'Cable Pushdown', st, '2026-10-19', planned)!;
 
   it('11, 11, 8 with no RIR logged → 11 · 11 · 8; the best 2 with 2 planned; the last again for a set more than last time', () => {
@@ -297,11 +311,19 @@ describe('per-set rep targets (owner, 2026-10-28): last time’s same set again,
   it('+1 only on the sets logged at RIR 2 or more; RIR 0–1 or none repeats; never past the top of the range', () => {
     const r = t(day('2026-10-15', [11, 11, 8], { rir: [2, 1, 3] }));
     expect(r.perSet).toEqual([12, 11, 9]);
-    expect(r.why).toBe('+1 rep on set 1, 3: 2+ in reserve last time');
-    expect(r.parts.find((p) => p.key === 'rir')).toMatchObject({ value: '2+ on set 1, 3: +1 there, the rest as last time', evidence: { ev: 'b' } });
-    expect(t(day('2026-10-15', [11, 11, 8], { rir: [2, 2, 2] })).why).toBe('+1 rep a set: each had 2+ in reserve last time');
+    expect(r.why).toBe('+1 rep on set 1, 3 of 3 at 120 lb: 2+ in reserve last time');
+    expect(r.parts.find((p) => p.key === 'rir')).toMatchObject({ value: '2+ on set 1, 3 of 3 at 120 lb: +1 there, the rest as last time', evidence: { ev: 'b' } });
+    expect(t(day('2026-10-15', [11, 11, 8], { rir: [2, 2, 2] })).why).toBe('+1 rep a set: all 3 sets at 120 lb had 2+ in reserve last time');
     expect(t(day('2026-10-15', [11, 11, 8], { rir: [0, undefined, 1] })).perSet).toEqual([11, 11, 8]);
-    expect(t(day('2026-10-15', [15, 13, 9], { rir: [4, 4, 4] })).perSet).toEqual([15, 14, 10]);
+    expect(t(day('2026-10-15', [12, 11, 7], { rir: [4, 4, 4] })).perSet).toEqual([12, 12, 8]);
+  });
+
+  it('says what it read: one set at the top weight is "your one set", not "each had" (round 69)', () => {
+    // A lighter set besides: only the one at 120 is read.
+    const r = t([...day('2026-10-15', [10], { rir: [2] }), ...day('2026-10-15', [14], { rir: [3], weight: 100 })]);
+    expect(r).toMatchObject({ weight: 120, perSet: [11] });
+    expect(r.why).toBe('+1 rep: your one set at 120 lb had 2+ in reserve last time');
+    expect(r.parts.find((p) => p.key === 'rir')!.value).toBe('2+ on your one set at 120 lb: +1 on it');
   });
 
   it('the RIR that earns +1 is a slot: 3 leaves a set at 2 as it was', () => {
@@ -313,14 +335,14 @@ describe('per-set rep targets (owner, 2026-10-28): last time’s same set again,
     const hit = [...day('2026-10-12', [11, 11, 8], { targets: [11, 10, 8] }), ...day('2026-10-15', [12, 12, 9], { targets: [12, 12, 9] })];
     expect(t(hit).perSet).toEqual([12, 12, 9]);
     const missed = day('2026-10-15', [12, 11, 9], { targets: [12, 12, 9], rir: [2, 0, 1] });
-    expect(t(missed).perSet).toEqual([13, 11, 9]);
+    expect(t(missed).perSet).toEqual([12, 11, 9]); // 12 is the top: no +1 past it
     // A heavier session than its target: from the new weight, as it was.
     expect(t(day('2026-10-15', [10, 9, 8], { targets: [12, 12, 9], weight: 125 }))).toMatchObject({ weight: 125, perSet: [10, 9, 8] });
   });
 
   it('keeps the weight increase after two topped sessions', () => {
-    const up = t([...day('2026-10-12', [15, 15, 14]), ...day('2026-10-15', [15, 15, 14])]);
-    expect(up).toMatchObject({ kind: 'increase', weight: 125, reps: 10 });
+    const up = t([...day('2026-10-12', [12, 12, 11]), ...day('2026-10-15', [12, 12, 11])]);
+    expect(up).toMatchObject({ kind: 'increase', weight: 125, reps: 8 });
     expect(up.perSet).toBeUndefined();
   });
 
@@ -487,5 +509,31 @@ describe('days since the lift: a learned term on the rep rule', () => {
     const { log, last } = alternating(6);
     expect(awayFitOf(log).c).toBe(0);
     expect(nextTarget(log, 'Curl', S, addDays(last, 12))).toEqual(nextTarget(log, 'Curl', S, addDays(last, 12), null, false, OFF));
+  });
+});
+
+// Round 69's dial-in (off in TARGET_RULES: its reps ran under on the backtest), as a rule a learned fit can switch on.
+describe('dialIn: the next weight from the strength estimate', () => {
+  const row = (date: string, setNo: number, weight: number, reps: number, rir: number): SetEntry =>
+    ({ ...s(date, setNo, weight, reps, { rir }), exercise: 'Seated Cable Row', id: `dial|${date}|${setNo}|${weight}` });
+  const days = ['2026-10-01', '2026-10-04', '2026-10-07', '2026-10-10', '2026-10-13', '2026-10-16'];
+  const log = (reps: number) => days.flatMap((d) => [1, 2, 3].map((k) => row(d, k, 100, reps, 3)));
+  it('needs a few sessions of the lift; then one step, or two when it is well under', () => {
+    expect(dialIn(log(12).slice(0, 6), 'Seated Cable Row', '2026-10-20', [105, 110], 3, 8, 12)).toBeNull();
+    const ok = dialIn(log(12), 'Seated Cable Row', '2026-10-20', [105, 110], 3, 8, 12)!;
+    expect(ok).not.toBeNull();
+    expect(ok.perSet).toHaveLength(3);
+    expect([...ok.perSet].sort((a, b) => b - a)).toEqual(ok.perSet); // later sets never more
+    const strong = dialIn(log(20), 'Seated Cable Row', '2026-10-20', [105, 110], 3, 8, 12)!;
+    expect(strong).toMatchObject({ weight: 110, steps: 2 });
+    expect(strong.e1rm).toBeGreaterThan(ok.e1rm);
+  });
+  it('is off in the shipped rules, and gives the increase its weight when switched on', () => {
+    const l = log(12);
+    expect(nextTarget(l, 'Seated Cable Row', defaultSettings('Seated Cable Row'), '2026-10-20')!.dial).toBeUndefined();
+    const on = nextTarget(l, 'Seated Cable Row', defaultSettings('Seated Cable Row'), '2026-10-20', null, false, { ...TARGET_RULES, dialIn: true })!;
+    expect(on.kind).toBe('increase');
+    expect(on.dial).toBeDefined();
+    expect(on.parts.some((p) => p.key === 'dial')).toBe(true);
   });
 });

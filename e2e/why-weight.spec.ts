@@ -26,9 +26,9 @@ test('the target’s “?” opens why it is what it is: its lines in order, eac
   // A jump: up a learned cable rung, each set less what his jumps cost.
   const curl = await addCard(page, WHY.jump.lift);
   const target = curl.getByLabel('Target');
-  await expect(target).toContainText('Go up: 13 · 13 · 12 @ 50 lb');
+  await expect(target).toContainText('Go up: 12 · 12 · 12 @ 50 lb');
   await target.getByRole('button', { name: 'Why this weight' }).click();
-  await expect(sheet.locator('.why-target')).toHaveText(`${WHY.jump.lift}Go up: 13 · 13 · 12 @ 50 lb`);
+  await expect(sheet.locator('.why-target')).toHaveText(`${WHY.jump.lift}Go up: 12 · 12 · 12 @ 50 lb`);
   const lines = sheet.locator('.why-lines > li');
   expect(await lines.evaluateAll((ls) => ls.map((l) => l.getAttribute('data-input')))).toEqual(WHY.jump.lines);
   for (const tag of await sheet.locator('.why-tag').allInnerTexts()) expect(tag).toMatch(/^[abc] · (Research|Learned|Default)$/);
@@ -41,7 +41,7 @@ test('the target’s “?” opens why it is what it is: its lines in order, eac
   await target.getByRole('button', { name: 'Why this weight' }).click();
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(target).toContainText('Go up: 13 · 13 · 12 @ 50 lb');
+  await expect(target).toContainText('Go up: 12 · 12 · 12 @ 50 lb');
 
   // Pain last time: held, and the sheet says so with its source; nothing about the range or the goal.
   const ext = await addCard(page, WHY.hold.lift);

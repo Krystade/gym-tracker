@@ -91,7 +91,7 @@ describe('targets for a timed lift', () => {
     const log = [h('2026-10-01', 0, 45), h('2026-10-01', 0, 45, 'Plank', { setNo: 2 })];
     const today = [h('2026-10-03', 0, 47)];
     const n = nextSet([...log, ...today], 'Plank', '2026-10-03', suggest(log, 'Plank', st, '2026-10-03', 3), today)!;
-    expect(n).toMatchObject({ reps: 47, why: '47 s again, as your last set' });
+    expect(n).toMatchObject({ reps: 47, why: '47 s again, as your last set.' });
   });
   it('never reads an old rep set of a lift that became timed as seconds', () => {
     const st = defaultSettings('Dead Hang');

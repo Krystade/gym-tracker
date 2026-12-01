@@ -1,10 +1,11 @@
 import { isHold, isHoldLift } from './care';
-import { defaultSettings, isTest, isWorking, nextTarget, rangePart, type ExerciseSettings, type Target, type TargetPart } from './progression';
+import { defaultSettings, isIsolationLift, isTest, isWorking, nextTarget, rangePart, type ExerciseSettings, type Target, type TargetPart } from './progression';
+import { floorRung, ladderOf, nextRung, type Ladder } from './learn/ladder';
 import type { DayPlan, Program } from './program';
 import { daySets, sameExercise, sessionsFor, learnable } from './stats';
 import { testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
-import { coreBefore, decay } from './learn';
+import { coreBefore, decay, logBefore } from './learn';
 import { liftKey } from './ids';
 
 export interface Ramp { weight: number; reps: number }
@@ -45,22 +46,34 @@ export function plannedMinutes(program: Program | null, plan: DayPlan | null, ex
   return null;
 }
 
-const ISOLATION = (name: string) => defaultSettings(name).repMin >= 10;
-const r5 = (w: number) => Math.round(w / 5) * 5;
+/** The ramp set's share of the working weight (owner, round 69: about 70 %, was 55 %). */
+export const RAMP_SHARE = 0.7;
 
 /**
- * One ramp set at about 55% for compound lifts of 60 lb or more; nothing under 20 lb is listed. Warm-up sets only
- * measurably help near-maximal loads, and this is 8–15 rep work, so it's the least that still grooves the lift.
+ * One ramp set at about 70% × 5 for compound lifts of 60 lb or more; nothing under 20 lb is listed. Warm-up sets only
+ * measurably help near-maximal loads, and this is 8–12 rep work, so it's the least that still grooves the lift. The weight is one
+ * the lift loads: the nearest rung of its learned steps (learn/ladder) at or under the working weight, else the nearest multiple
+ * of its increment (`step`, 5 lb when not given).
  */
-export function warmups(weight: number, exercise: string): Ramp[] {
-  if (weight < 60 || isHold(exercise) || ISOLATION(exercise)) return [];
-  const w = r5(weight * 0.55);
+export function warmups(weight: number, exercise: string, ladder?: Ladder | null, step = 5): Ramp[] {
+  if (weight < 60 || isHold(exercise) || isIsolationLift(exercise)) return [];
+  const want = weight * RAMP_SHARE;
+  let w: number;
+  if (ladder) {
+    const lo = floorRung(ladder, want), hi = nextRung(ladder, lo);
+    w = hi < weight && hi - want < want - lo ? hi : lo;
+  } else w = Math.round(want / step) * step;
   return w >= 20 && w < weight ? [{ weight: w, reps: 5 }] : [];
 }
 
 /** A compound lift already worked on `date` (not this one) means the session is warm: only the first compound ramps. */
 const warmAlready = (entries: SetEntry[], exercise: string, date: string) =>
   daySets(entries, date).some((e) => isWorking(e) && !sameExercise(e.exercise, exercise) && warmups(e.weight, e.exercise).length > 0);
+
+/** The ramp set on the lift's own weights: a typed increment wins, else its learned steps from before the day, else 5 lb. */
+const rampFor = (entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, weight: number): Ramp[] =>
+  st.increment !== 5 ? warmups(weight, exercise, null, st.increment)
+    : warmups(weight, exercise, weight >= 60 && !isIsolationLift(exercise) ? ladderOf(logBefore(entries, date), exercise) : null);
 
 /**
  * What to do next time: weight and reps from double progression, sets from the program or last session. Ignores `date`'s own sets.
@@ -88,7 +101,9 @@ export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSetti
   // Item 14: up from help (a weight at or below bodyweight) is less help.
   const up = t.weight <= 0 ? `${t.step ?? st.increment} lb less help` : `+${t.step ?? st.increment} lb`;
   const reason = t.kind === 'increase' ? (t.byTest ? `Your test set (${t.byTest.weight} lb × ${t.byTest.reps}) puts ${top} reps within reach at ${t.byTest.at} lb, so ${up}.`
+      : t.toppedOnce ? `Range topped last time (${t.done!.total}${unit || ' reps'}, within 2 of ${t.done!.sets} × ${top}${unit}) with ${t.toppedOnce.rir} in reserve on average, so ${up}.`
       : `Range topped two sessions running (${t.done!.total}${unit || ' reps'} last time, within 2 of ${t.done!.sets} × ${top}${unit}), so ${up}.`)
+      + (t.dial ? ` Your recent sets put your e1RM near ${t.dial.e1rm} lb, so ${t.dial.steps === 2 ? 'two steps up, ' : ''}${t.perSet!.join(' · ')} there leaves about 2 in reserve.` : '')
       + (t.drop ? ` Each set aims at last time’s less ${Math.round(Math.max(0, t.drop.mean) * 2) / 2}: what your ${t.drop.all} weight increases cost you.` : '')
     : t.kind === 'repeat' ? 'Last time had no complete sets: repeat the weight and log every rep.'
     : t.kind === 'maxed' ? `You held about ${st.repMax}${unit} a set: add weight, or move to a harder variation.`
@@ -103,7 +118,7 @@ export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSetti
   // One target a set: the plan's count, or last time's; a set past last time's aims at the last one's number.
   const perSet = t.perSet && Array.from({ length: clamped }, (_, i) => t.perSet![Math.min(i, t.perSet!.length - 1)]);
   return { unit, weight: t.weight, reps: perSet ? Math.min(...perSet) : t.reps, repMax: st.repMax, top, ...(t.parts.some((p) => p.key === 'stack') && { stacked: true as const }), sets: clamped, setsFrom, kind: t.kind, reason,
-    warmups: warmAlready(entries, exercise, date) ? [] : warmups(t.weight, exercise), ...(perSet && { perSet, why: t.why }),
+    warmups: warmAlready(entries, exercise, date) ? [] : rampFor(entries, exercise, st, date, t.weight), ...(perSet && { perSet, why: t.why }),
     parts: t.kind === 'light' ? t.parts : [...t.parts, setsPart] };
 }
 
@@ -136,6 +151,16 @@ export function setDrop(entries: readonly SetEntry[], exercise: string, date: st
 
 /** The logged reserve ("4+" is 4) that raises the next set by one. */
 export const RAISE_RIR = 4;
+/** The logged reserve from which the next set is never fewer reps than the last (owner, round 69). */
+export const HOLD_RIR = 3;
+
+/** A within-session drop in the words people use: "about half a rep", "about 1 rep", "1–2 reps". */
+export function dropWords(d: number): string {
+  if (d < 0.75) return 'about half a rep';
+  if (d < 1.25) return 'about 1 rep';
+  const lo = Math.floor(d + 0.25);
+  return Math.abs(d - Math.round(d)) < 0.25 ? `about ${Math.round(d)} reps` : `${lo}–${lo + 1} reps`;
+}
 
 /** The set to do next (item 11): `extra` past the sets planned, `learned` when the drop is his. */
 export interface NextSet { weight: number; reps: number; extra: boolean; learned: boolean; why: string }
@@ -145,11 +170,10 @@ export interface NextSet { weight: number; reps: number; extra: boolean; learned
  * less the step the day's targets take between those sets; without those, the same reps. `done`: today's sets of the lift, in
  * the order done. A test is strength, not a set to aim from; from 5 reps it is one of the sets planned. Null before a training set.
  *
- * Reps in reserve (owner, 2026-11-21: 130 × 10 at 4+ in reserve, then "9"; it should be more). The backtest (round 2,
- * 2026-11-22) found the full raise (reserve less the 2 the targets aim for) put the next set about 0.4 reps too high, and
- * "+1 only at 4+" tied the best (owner, 2026-11-22): so only a last set logged at 4+ in reserve raises the next one, by one
- * rep over the rule above, and never past the range's top (more reps there are the next weight's job). 0–3 in reserve, no
- * RIR logged, or a hold: the rule above unchanged.
+ * Reps in reserve (owner, round 69: 12 reps at 4+ in reserve, then "11"): a set logged at 3+ in reserve means the next is never
+ * fewer reps than it; at 4+ it is one more while under the range's top (more reps past it are the next weight's job). 0–2 in
+ * reserve, no RIR logged, or a hold: the drop above. scripts/backtest-progress replays this against the round-2 rule (+1 over
+ * the drop at 4+ only) and a drop learned per reserve logged.
  */
 export function nextSet(entries: readonly SetEntry[], exercise: string, date: string, s: Suggestion, done: readonly SetEntry[]): NextSet | null {
   entries = learnable(entries); // the log without sets marked not used (stats.learnable)
@@ -164,21 +188,16 @@ export function nextSet(entries: readonly SetEntry[], exercise: string, date: st
   const d = learned ?? plan;
   // The number the note says: last set's less the drop (a hold of 47 s again is 47 s, not 45).
   const base = Math.max(1, Math.round(last.reps - d));
-  const half = Math.round(d * 2) / 2;
   const extra = i >= s.sets;
   const rir = s.unit || last.rir == null ? null : Math.min(4, Math.max(0, last.rir));
   // Full stack: the weight can't go up, so nothing caps the reps (owner, 2026-11-21).
   const top = s.stacked ? Infinity : s.top ?? s.repMax;
-  // A set already at or past the top isn't raised: the rule above, as it was.
-  if (rir != null && rir >= RAISE_RIR && base < top) {
-    const reps = base + 1;
-    const dropBy = learned != null ? (half > 0 ? `, less about ${half} as your sets drop` : '') : plan > 0 ? `, less ${plan} as today’s targets step down` : '';
-    const planned = sameWeight && !extra ? s.perSet![Math.min(i, s.perSet!.length - 1)] : null;
-    const why = `${last.reps} with 4+ in reserve last set${dropBy}, so one more: ${learned != null && half > 0 ? 'about ' : ''}${reps}`
-      + (planned === reps ? ', as today’s plan has' : '');
-    return { weight: last.weight, reps, extra, learned: learned != null, why };
-  }
-  const why = learned != null ? (half > 0 ? `${last.reps}${s.unit} less about ${half}: your sets drop that much` : `${last.reps}${s.unit} again: your sets hold`)
-    : plan > 0 ? `${last.reps}${s.unit} less ${plan}, as today’s targets step down` : `${last.reps}${s.unit} again, as your last set`;
-  return { weight: last.weight, reps: base, extra, learned: learned != null, why };
+  const u = s.unit;
+  const n = last.reps;
+  const out = (reps: number, why: string): NextSet => ({ weight: last.weight, reps, extra, learned: learned != null, why });
+  if (rir != null && rir >= RAISE_RIR && n < top) return out(n + 1, `Aim for ${n + 1}. You had 4+ left last set.`);
+  if (rir != null && rir >= HOLD_RIR && base < n) return out(n, rir >= RAISE_RIR ? `${n} again. You had 4+ left, and ${n} is the top of your range.` : `${n} again. You had ${rir} left last set.`);
+  if (base >= n) return out(base, learned != null ? `${n}${u} again. Your reps usually hold set to set.` : plan > 0 ? `${n}${u} again.` : `${n}${u} again, as your last set.`);
+  return out(base, learned != null ? `Aim for ${base}${u}. You usually lose ${dropWords(d)} a set.`
+    : `Aim for ${base}${u}. Today’s targets step down ${plan === 1 ? '1 rep' : `${plan} reps`} here.`);
 }

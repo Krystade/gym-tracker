@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
-import { addSet, getReplaced, putReplaced, deleteReplaced, pruneReplaced, getGyms, putGyms, getAliases, putAliases, addTombstone, deletePhoto, deleteSet, deleteSetWithTombstone, restoreSet, renameLift, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, deleteSettings, deleteDayPlan, getAllSets, getBody, getPhotoBlob, getPhotoMetas, putPhoto, putBody, putBodyMany, getAllSettings, getDayPlans, getProfile, getProgram, putDayPlan, putMany, putProfile, putProgram, putSet, putSettings, resetDbForTests, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync } from './db';
+import { addSet, getReplaced, putReplaced, deleteReplaced, pruneReplaced, getGyms, putGyms, getAliases, putAliases, addTombstone, deletePhoto, deleteSet, deleteSetWithTombstone, restoreSet, renameLift, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, deleteSettings, deleteDayPlan, getAllSets, getBody, getPhotoBlob, getPhotoMetas, putPhoto, putBody, putBodyMany, getAllSettings, migrateSettingsOnce, getDayPlans, getProfile, getProgram, putDayPlan, putMany, putProfile, putProgram, putSet, putSettings, resetDbForTests, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync } from './db';
+import { migrateRange, RANGES_MIGRATION } from '../domain/progression';
 import { defaultProfile } from '../domain/profile';
 import { parseCsv } from '../domain/csv';
 import { buildAppSet, buildNamedSet } from '../domain/buildSet';
@@ -136,6 +137,16 @@ describe('db v2', () => {
     await putSettings({ key: 'curl', repMin: 6, repMax: 10, increment: 2.5 });
     await putSettings({ key: 'curl', repMin: 8, repMax: 12, increment: 2.5 });
     expect(await getAllSettings()).toEqual([{ key: 'curl', repMin: 8, repMax: 12, increment: 2.5 }]);
+  });
+  it('migrateSettingsOnce rewrites the rows it is given once, and never again (round 69)', async () => {
+    await putSettings({ key: 'curl', repMin: 10, repMax: 15, increment: 5 });
+    await putSettings({ key: 'row', repMin: 6, repMax: 10, increment: 5 });
+    expect(await migrateSettingsOnce(RANGES_MIGRATION, migrateRange)).toBe(1);
+    expect((await getAllSettings()).map((x) => [x.key, x.repMin, x.repMax])).toEqual([['curl', 8, 12], ['row', 6, 10]]);
+    // Typed as 10–15 afterwards: a choice, kept.
+    await putSettings({ key: 'curl', repMin: 10, repMax: 15, increment: 5, ownRange: true });
+    expect(await migrateSettingsOnce(RANGES_MIGRATION, migrateRange)).toBe(0);
+    expect((await getAllSettings()).find((x) => x.key === 'curl')).toMatchObject({ repMin: 10, repMax: 15 });
   });
 });
 

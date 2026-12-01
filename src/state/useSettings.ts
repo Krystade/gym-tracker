@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useDb } from './profileDb';
-import { resolveSettings, settingsKey, type ExerciseSettings } from '../domain/progression';
+import { migrateRange, RANGES_MIGRATION, resolveSettings, settingsKey, type ExerciseSettings } from '../domain/progression';
 import type { TrainingGoal } from '../domain/profile';
 import { setTimedLifts, setWorksLike } from '../domain/lifts';
 
@@ -18,7 +18,8 @@ export function useSettings(goal: TrainingGoal = 'size') {
   const [map, setMap] = useState<Map<string, ExerciseSettings>>(new Map());
   const [tags, setTags] = useState<TagPrefs>(defaultTags);
   const reload = useCallback(() => Promise.all([
-    db.getAllSettings().then((all) => { const m = new Map(all.map((s) => [s.key, s])); register(m); setMap(m); }).catch(() => {}),
+    // The round-69 range rewrite first (once per profile), so the rows read are the moved ones.
+    Promise.resolve().then(() => db.migrateSettingsOnce(RANGES_MIGRATION, migrateRange)).catch(() => 0).then(() => db.getAllSettings()).then((all) => { const m = new Map(all.map((s) => [s.key, s])); register(m); setMap(m); }).catch(() => {}),
     db.getTags().then((t) => setTags(t ? withBuiltIns(t) : defaultTags())).catch(() => {}),
   ]), []);
   useEffect(() => { void reload(); }, [reload]);

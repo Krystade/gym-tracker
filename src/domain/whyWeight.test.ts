@@ -56,7 +56,7 @@ const SC: Record<string, Scenario> = {
   // A light week on: lighter, half the sets.
   light: { exercise: B, date: NEXT, light: true, log: [...sess(day(96), B, 125, [12, 12, 11]), ...sess(day(100), B, 135, [12, 12, 11]), ...sess(day(104), B, 135, [10, 10, 9], aimed(135, 9))] },
   // A logged RIR 2 on a set: that set gets +1, the rest repeat.
-  rir: { exercise: C, date: NEXT, log: [...sess(day(100), C, 40, [11, 11, 10]), ...sess(day(104), C, 40, [12, 12, 11], {}, { rir: 2 })] },
+  rir: { exercise: C, date: NEXT, log: [...sess(day(100), C, 40, [11, 11, 10]), ...sess(day(104), C, 40, [11, 10, 9], {}, { rir: 2 })] },
   // Four sets planned after three: the fourth aims at the third's number.
   plan: { exercise: C, date: NEXT, planned: 4, log: [...sess(day(100), C, 40, [11, 11, 10]), ...sess(day(104), C, 40, [12, 12, 11])] },
   // Pull-ups at bodyweight: reps not capped by the range.
@@ -105,7 +105,7 @@ describe('Why this weight: each target’s lines are the inputs its branch read'
     expect(sug(SC.jump).parts.find((p) => p.key === 'drop')!.evidence).toMatchObject({ ev: 'b', method: expect.stringContaining('fatigue-adjusted') });
     expect(sug(SC.carry).parts[0]).toMatchObject({ value: 'e1RM 160 lb → 105 lb × 8+', evidence: { ev: 'b', method: expect.stringContaining('fatigue-adjusted e1RM') } });
     expect(sug(SC.hold).parts.find((p) => p.key === 'pain')).toMatchObject({ value: 'hold 105 lb and last time’s reps', evidence: { ev: 'a', cite: expect.stringContaining('Silbernagel') } });
-    expect(sug(SC.rir).parts.find((p) => p.key === 'rir')).toMatchObject({ value: '2+ on set 3: +1 there, the rest as last time', evidence: { ev: 'b' } });
+    expect(sug(SC.rir).parts.find((p) => p.key === 'rir')).toMatchObject({ value: '2+ on set 3 of 3 at 40 lb: +1 there, the rest as last time', evidence: { ev: 'b' } });
     expect(sug(SC.normal).parts[0]).toMatchObject({ what: 'Last time', date: day(104), value: '135 lb × 10 · 10 · 9' });
   });
 

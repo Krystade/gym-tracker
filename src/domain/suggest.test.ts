@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextSet, nextTime, plannedSets, setDrop, suggest, warmups } from './suggest';
+import { dropWords, nextSet, nextTime, plannedSets, setDrop, suggest, warmups } from './suggest';
 import { defaultSettings, nextTarget } from './progression';
 import type { SetEntry } from './types';
 import type { DayPlan, Program } from './program';
@@ -62,13 +62,23 @@ describe('suggest', () => {
 });
 
 describe('warmups', () => {
-  it('ramps to heavy weights in 5 lb steps, and skips light, bodyweight and timed work', () => {
-    // One ramp set at about 55%: warm-up sets only pay off near-maximal loads, and time is short.
-    expect(warmups(225, 'Bench Press')).toEqual([{ weight: 125, reps: 5 }]);
-    expect(warmups(100, 'Bench Press')).toEqual([{ weight: 55, reps: 5 }]);
+  it('ramps to heavy weights at about 70 % × 5, and skips light, bodyweight and timed work', () => {
+    // One ramp set at about 70 % (owner, round 69; was 55 %): warm-up sets only pay off near-maximal loads, and time is short.
+    expect(warmups(225, 'Bench Press')).toEqual([{ weight: 160, reps: 5 }]);
+    expect(warmups(100, 'Bench Press')).toEqual([{ weight: 70, reps: 5 }]);
     expect(warmups(40, 'Bench Press')).toEqual([]);
     expect(warmups(0, 'Pull-up')).toEqual([]);
     expect(warmups(100, 'Plank')).toEqual([]);
+  });
+  it('rounds the ramp to the lift’s own steps, not always 5 lb', () => {
+    // 105 × 0.7 = 73.5: 75 on 5 lb steps, 72.5 on a typed 2.5, 65 on a stack of 20 lb rungs from 5 (65 is nearer than 85).
+    expect(warmups(105, 'Bench Press')).toEqual([{ weight: 75, reps: 5 }]);
+    expect(warmups(105, 'Bench Press', null, 2.5)).toEqual([{ weight: 72.5, reps: 5 }]);
+    expect(warmups(105, 'Bench Press', { step: 20, offset: 5, source: 'lift', n: 5, known: [], pool: null })).toEqual([{ weight: 65, reps: 5 }]);
+    // Through suggest: a typed 10 lb increment rounds 135 × 0.7 = 94.5 to 90, not 95.
+    const log = [s('2026-09-28', 'Bench Press', 135, 10), s('2026-09-28', 'Bench Press', 135, 10)];
+    expect(suggest(log, 'Bench Press', { ...defaultSettings('Bench Press'), increment: 10 }, '2026-10-02', null).warmups).toEqual([{ weight: 90, reps: 5 }]);
+    expect(suggest(log, 'Bench Press', defaultSettings('Bench Press'), '2026-10-02', null).warmups).toEqual([{ weight: 95, reps: 5 }]);
   });
   it('skips the ramp for isolation lifts', () => {
     expect(warmups(100, 'Cable Curl')).toEqual([]);
@@ -152,12 +162,12 @@ describe('nextSet (item 11: owner, 2026-10-23)', () => {
     const d = setDrop(log, 'DB Curl', day, 1)!;
     expect(d).toBeGreaterThan(1.5);
     // 30 × 14 with 1 planned: an extra set from what he did, 14 less about 2 (the plan has no step past its one set).
-    expect(at(log, [s(day, 'DB Curl', 30, 14)], 1)).toMatchObject({ weight: 30, reps: Math.round(14 - d), extra: true, learned: true, why: expect.stringContaining('your sets drop') });
+    expect(at(log, [s(day, 'DB Curl', 30, 14)], 1)).toMatchObject({ weight: 30, reps: Math.round(14 - d), extra: true, learned: true, why: expect.stringContaining('You usually lose') });
     expect(Math.round(14 - d)).toBe(12);
   });
 });
 
-describe('nextSet reads the RIR logged on the last set (owner, 2026-11-21; backtest, 2026-11-22)', () => {
+describe('nextSet reads the RIR logged on the last set (owner, round 69: 12 at 4+ in reserve, then "11")', () => {
   const ROW = { key: 'seated cable row', repMin: 8, repMax: 15, increment: 5 };
   const day = '2026-11-21';
   const r = (date: string, reps: number, rir?: number): SetEntry => ({ ...s(date, 'Seated Cable Row', 130, reps), ...(rir != null && { rir }) });
@@ -165,46 +175,50 @@ describe('nextSet reads the RIR logged on the last set (owner, 2026-11-21; backt
   const before = [r('2026-11-17', 10), r('2026-11-17', 10), r('2026-11-17', 10), r('2026-11-17', 10)];
   const at = (log: SetEntry[], today: SetEntry[], st: typeof ROW = ROW) =>
     nextSet([...log, ...today], 'Seated Cable Row', day, suggest([...log, ...today], 'Seated Cable Row', st, day, 4), today)!;
-  it('130 × 10 at 4+ in reserve: 11, one more (not 12: the full raise ran 0.4 reps high)', () => {
+  // Eight sessions of 12, 10, 8: his sets drop about 2.
+  const dropDays = ['2026-10-01', '2026-10-04', '2026-10-08', '2026-10-11', '2026-10-15', '2026-10-18', '2026-10-22', '2026-10-25'];
+  const dropping = dropDays.flatMap((d) => [r(d, 12), r(d, 10), r(d, 8)]);
+  it('130 × 10 at 4+ in reserve: 11, one more', () => {
     expect(suggest(before, 'Seated Cable Row', ROW, day, 4).perSet).toEqual([10, 10, 10, 10]);
     const n = at(before, [r(day, 10, 4)]);
-    expect(n).toMatchObject({ weight: 130, reps: 11, extra: false });
-    expect(n.why).toBe('10 with 4+ in reserve last set, so one more: 11');
+    expect(n).toMatchObject({ weight: 130, reps: 11, extra: false, why: 'Aim for 11. You had 4+ left last set.' });
     // A logged 6 in reserve still counts as 4+: one more, not four.
     expect(at(before, [r(day, 10, 6)])).toMatchObject({ reps: 11 });
   });
-  it('3 in reserve no longer raises: the rule as without RIR', () => {
-    expect(at(before, [r(day, 10, 3)])).toMatchObject({ reps: 10, why: '10 again, as your last set' });
-  });
-  it('with a learned drop, the one rep goes on top of the drop', () => {
-    // Eight sessions of 12, 10, 8: his sets drop about 2.
-    const days = ['2026-10-01', '2026-10-04', '2026-10-08', '2026-10-11', '2026-10-15', '2026-10-18', '2026-10-22', '2026-10-25'];
-    const log = days.flatMap((d) => [r(d, 12), r(d, 10), r(d, 8)]);
-    const d = setDrop(log, 'Seated Cable Row', day, 1)!;
+  it('3+ in reserve: never fewer than that set, even when his sets usually drop', () => {
+    const d = setDrop(dropping, 'Seated Cable Row', day, 1)!;
     expect(d).toBeGreaterThan(1.5);
-    const n = at(log, [r(day, 10, 4)]);
-    expect(n.reps).toBe(Math.round(10 - d) + 1);
-    expect(n).toMatchObject({ learned: true, why: expect.stringMatching(/^10 with 4\+ in reserve last set, less about [\d.]+ as your sets drop, so one more: about \d+(, as today’s plan has)?$/) });
-    // At 0 in reserve, the last set less the drop, as before.
-    expect(at(log, [r(day, 10, 0)])).toMatchObject({ reps: Math.round(10 - d), why: expect.stringContaining('your sets drop that much') });
+    // The owner's case: 12 at 4+ in reserve is 13 now (it was 12 less the drop, plus one).
+    expect(at(dropping, [r(day, 12, 4)])).toMatchObject({ reps: 13, learned: true, why: 'Aim for 13. You had 4+ left last set.' });
+    expect(at(dropping, [r(day, 10, 4)]).reps).toBe(11);
+    expect(at(dropping, [r(day, 10, 3)])).toMatchObject({ reps: 10, why: '10 again. You had 3 left last set.' });
   });
-  it('at 0–3 in reserve, the last set less the drop, as without RIR', () => {
-    for (const rir of [0, 1, 2, 3]) expect(at(before, [r(day, 10, rir)])).toMatchObject({ reps: 10, why: '10 again, as your last set' });
+  it('0–2 in reserve, or none logged: the learned drop, in plain words', () => {
+    const d = setDrop(dropping, 'Seated Cable Row', day, 1)!;
+    for (const rir of [0, 1, 2, undefined]) {
+      const n = at(dropping, [r(day, 10, rir)]);
+      expect(n.reps).toBe(Math.round(10 - d));
+      expect(n.why).toMatch(/^Aim for \d+\. You usually lose (about half a rep|about 1 rep|about \d reps|\d–\d reps) a set\.$/);
+      expect(n.why).not.toMatch(/less about|\d\.\d/);
+    }
   });
-  it('no RIR logged: unchanged', () => {
-    expect(at(before, [r(day, 10)])).toMatchObject({ reps: 10, why: '10 again, as your last set' });
+  it('no drop learned: the same reps, and says why', () => {
+    for (const rir of [0, 1, 2, 3, undefined]) expect(at(before, [r(day, 10, rir)])).toMatchObject({ reps: 10, why: '10 again, as your last set.' });
   });
-  it('never raised past the range’s top; a set already there is not raised at all', () => {
+  it('never raised past the range’s top; a set already there holds at 4+ in reserve', () => {
     const tight = { ...ROW, repMax: 11 };
-    expect(at(before, [r(day, 10, 4)], tight)).toMatchObject({ reps: 11, why: '10 with 4+ in reserve last set, so one more: 11' });
-    expect(at(before, [r(day, 11, 4)], tight)).toMatchObject({ reps: 11, why: '11 again, as your last set' });
+    expect(at(before, [r(day, 10, 4)], tight)).toMatchObject({ reps: 11, why: 'Aim for 11. You had 4+ left last set.' });
+    expect(at(before, [r(day, 11, 4)], tight)).toMatchObject({ reps: 11, why: '11 again, as your last set.' });
+    expect(at(dropping, [r(day, 11, 4)], tight)).toMatchObject({ reps: 11, why: '11 again. You had 4+ left, and 11 is the top of your range.' });
   });
-  it('says so when the raised set is the plan’s own number', () => {
-    // Last time 11 · 10 · 11 · 11: the plan's second set is 10, its third 11.
-    const mixed = [r('2026-11-17', 11), r('2026-11-17', 10), r('2026-11-17', 11), r('2026-11-17', 11)];
-    const p = suggest(mixed, 'Seated Cable Row', ROW, day, 4).perSet!;
-    const today = [r(day, p[0]), r(day, 10, 4)];
-    expect(p[2]).toBe(11);
-    expect(at(mixed, today)).toMatchObject({ reps: 11, why: '10 with 4+ in reserve last set, so one more: 11, as today’s plan has' });
+});
+
+describe('dropWords: a drop in the words people use', () => {
+  it('half a rep, 1 rep, 1–2 reps, 2 reps', () => {
+    expect(dropWords(0.5)).toBe('about half a rep');
+    expect(dropWords(1)).toBe('about 1 rep');
+    expect(dropWords(1.5)).toBe('1–2 reps');
+    expect(dropWords(2.1)).toBe('about 2 reps');
+    expect(dropWords(2.6)).toBe('2–3 reps');
   });
 });

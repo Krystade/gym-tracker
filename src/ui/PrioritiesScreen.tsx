@@ -31,7 +31,7 @@ function GoalCard({ profile }: { profile: FittedProfileStore }) {
         ))}
       </div>
       <p className="muted small">{goal === 'size'
-        ? 'Size is the recommended default for growth: muscle grows about the same anywhere from 5 to 30 reps taken near failure (ACSM 2026), so lifts keep 8–12 and 10–15.'
+        ? 'Size is the recommended default for growth: muscle grows about the same anywhere from 5 to 30 reps taken near failure (ACSM 2026), so lifts keep 8–12.'
         : 'Barbell compounds default to 5–8 reps: heavier loads, 80 % of your max or more, build strength (ACSM 2026: 6 reviews, 6,574 people). Other lifts keep their ranges. Size is the recommended default for growth.'}
         {' '}A range you set on a lift’s page always wins.</p>
     </section>

@@ -33,7 +33,7 @@ test('open an exercise: next sets × reps @ weight with a warm-up, history below
   const card = page.getByRole('region', { name: 'Next time' });
   await expect(card).toContainText('3 × 8–12 @ 140 lb');
   await expect(card).toContainText('+5 lb');
-  await expect(card).toContainText('Warm-up: 75 × 5');
+  await expect(card).toContainText('Warm-up: 100 × 5'); // about 70 % of 140 (round 69; was 55 %)
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible();
   await expect(page.getByText('135 × 12').first()).toBeVisible();
   await page.screenshot({ path: 'screenshots/20-suggestion.png', fullPage: true });
@@ -72,6 +72,6 @@ test('Lifts search finds catalog lifts never logged, with a no-history suggestio
   await page.getByRole('searchbox', { name: 'Filter lifts' }).fill('hammer');
   await page.getByRole('button', { name: /^Hammer Curl/ }).click();
   const card = page.getByRole('region', { name: 'Next time' });
-  await expect(card).toContainText('3 × 10–15');
+  await expect(card).toContainText('3 × 8–12'); // isolation too since round 69
   await expect(card).toContainText('No history yet');
 });

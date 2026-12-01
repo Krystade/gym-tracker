@@ -6,7 +6,8 @@ import { AWAY_CAP, awayShift, awaySlope, type AwayFit, type AwayPoint } from './
 import { hurts, testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
 import { isHold, isHoldLift, isTimedSet } from './care';
-import { coreBefore, logBefore } from './learn';
+import { coreBefore, decay, logBefore } from './learn';
+import { strengthOf } from './learn/strength';
 import { dropsOf, type Drop } from './learn/jump';
 import { floorRung, ladderOf, nextRung, prevRung, type Ladder } from './learn/ladder';
 import { isLight, LIGHT } from './learn/deload';
@@ -45,8 +46,8 @@ export const isBarbellCompound = (name: string): boolean => !resolveLift(name).i
 /**
  * `hold`: the lift is timed — known by name, or by its log (callers that have the log pass it). `goal`: the profile's training
  * goal (profile.goalOf): 'strength' gives a barbell compound 5–8 (a: Currier 2026, ACSM, load ≥ 80 % 1RM ✔ for strength, QoE
- * 79 %, 6 reviews, n=6,574; learn/range's envelope floor for the class is 5). 'size' keeps 8–12 / 10–15 (c: neutral, within
- * the 5–30 reps growth is alike over).
+ * 79 %, 6 reviews, n=6,574; learn/range's envelope floor for the class is 5). 'size' gives 8–12 (c: neutral, within
+ * the 5–30 reps growth is alike over), isolation included since round 69 (owner: its 10–15 became 8–12).
  */
 export function defaultSettings(name: string, hold = isHold(name), goal: TrainingGoal = 'size'): ExerciseSettings {
   // Holds count seconds: 30–60 s (round 32, owner), +5 s a set to the top, then weight or a harder variation.
@@ -57,8 +58,28 @@ export function defaultSettings(name: string, hold = isHold(name), goal: Trainin
   // A lift whose reps aren't reps (a sled push's lengths) has its own range.
   const own = r.how !== 'built' && r.how !== 'none' ? r.lift?.reps : undefined;
   if (own) return { key: settingsKey(name), repMin: own[0], repMax: own[1], increment: 5, rangeFrom: 'default' };
-  const iso = r.iso;
-  return { key: settingsKey(name), repMin: iso ? 10 : 8, repMax: iso ? 15 : 12, increment: 5, rangeFrom: goalMoves ? 'size' : 'default' };
+  // Isolation too (owner, round 69): its 10–15 became 8–12.
+  return { key: settingsKey(name), repMin: 8, repMax: 12, increment: 5, rangeFrom: goalMoves ? 'size' : 'default' };
+}
+
+/** The isolation lifts' old default range (before round 69): a saved row still at it is that default shown, not a choice. */
+export const OLD_ISO_RANGE = [10, 15] as const;
+export const isOldIsoRange = (s: { repMin: number; repMax: number }): boolean => s.repMin === OLD_ISO_RANGE[0] && s.repMax === OLD_ISO_RANGE[1];
+
+/** The round-69 rewrite of a saved row (db.migrateSettingsOnce): exactly 10–15 on a rep lift becomes 8–12; anything else, null. */
+export const RANGES_MIGRATION = 'ranges-8-12';
+export const migrateRange = (s: ExerciseSettings): ExerciseSettings | null =>
+  isOldIsoRange(s) && !s.timed && !isHold(s.key) ? { ...s, repMin: 8, repMax: 12 } : null;
+
+/**
+ * An isolation lift (or a hold): what used to be read off its default range starting at 10 before every rep lift's default
+ * became 8–12. A lift with its own range (a sled push's lengths) is isolation when that range starts at 10 or more.
+ */
+export function isIsolationLift(name: string, hold = isHold(name)): boolean {
+  if (hold) return true;
+  const r = resolveLift(name);
+  const own = r.how !== 'built' && r.how !== 'none' ? r.lift?.reps : undefined;
+  return own ? own[0] >= 10 : !!r.iso;
 }
 
 /**
@@ -72,7 +93,9 @@ export function resolveSettings(saved: ExerciseSettings | undefined, name: strin
   const isDefault = (g: TrainingGoal) => { const x = defaultSettings(name, hold, g); return x.repMin === saved.repMin && x.repMax === saved.repMax; };
   // A hold's row saved before round 32 carries the old default, 20–40 s: a default shown, not a choice.
   const oldHold = (hold ?? isHold(name)) && saved.repMin === 20 && saved.repMax === 40;
-  if (saved.ownRange || (!isDefault('size') && !isDefault('strength') && !oldHold)) return { ...saved, rangeFrom: 'own' };
+  // An isolation row saved at 10–15 before round 69 (db.migrateRanges moves the stored rows; one synced in late reads the same).
+  const oldIso = !(hold ?? isHold(name)) && isOldIsoRange(saved);
+  if (saved.ownRange || (!isDefault('size') && !isDefault('strength') && !oldHold && !oldIso)) return { ...saved, rangeFrom: 'own' };
   return { ...saved, repMin: d.repMin, repMax: d.repMax, rangeFrom: d.rangeFrom };
 }
 
@@ -167,6 +190,10 @@ export interface Target {
   range?: RangeFit;
   /** For an increase: the step (lb), and the learned drop behind each set's target, when there is one. */
   step?: number; drop?: Drop;
+  /** An increase earned by one topped session at `rir` in reserve on average (TargetRules.oneToppedRir), not two. */
+  toppedOnce?: { rir: number };
+  /** An increase whose weight and reps the strength estimate picked (TargetRules.dialIn): its e1RM (lb) and the steps up it took. */
+  dial?: { e1rm: number; steps: 1 | 2 };
   /** An increase its session's sets didn't earn alone: a test there put the top of the range within reach at `at` (lb). */
   byTest?: { weight: number; reps: number; at: number };
   /** 'hold' and 'ease': the pain behind it (item 08, painPlan). */
@@ -187,7 +214,7 @@ export interface Target {
 export type Evidence = { ev: 'a'; cite: string } | { ev: 'b'; method: string } | { ev: 'c'; note: string };
 /** Which input a line is. */
 export type TargetInput = 'last' | 'seed' | 'test' | 'range' | 'goal' | 'progress' | 'hits' | 'rir' | 'step' | 'drop' | 'fit'
-  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away';
+  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away' | 'dial';
 /** One input to a target: `what` it is (and the `date` it's from), its `value` here, and its evidence. */
 export interface TargetPart { key: TargetInput; what: string; value: string; evidence: Evidence; date?: string }
 
@@ -240,6 +267,35 @@ const DEFAULT_INCREMENT = 5;
  * What the log has learned for a lift (items 01–03): its loadable weights (learn/ladder) and the reps its next step costs
  * (learn/jump, fatigue-adjusted by the learning core). Null parts: nothing to learn from yet, so today's rules stand.
  */
+/** The reserve a planned set aims to leave: what the dial-in's reps are predicted at. */
+export const AIM_RIR = 2;
+/** The lift's own sessions the learning core needs before its strength estimate picks a weight (fewer: one step, as before). */
+export const DIAL_MIN_SESSIONS = 3;
+
+/**
+ * The dial-in (owner, round 69: "a better dialing in on what the correct current weight + reps is"): the lift's strength from the
+ * learning core (learn/strength: every working set of it, lighter ones included, reps in reserve counted, fatigue put back),
+ * and the reps it leaves at each of `steps` (the next weight up, then the one after): set j's at weight w is κ·(E/w − 1), less
+ * AIM_RIR, less the lift's within-session drop over the j sets before it (setDrop's A·ΣK(i·g)). The heavier step when its last
+ * set still lands at `repMin` or more ("well under"); else the first. Reps are the prediction rounded down, 1 to `repMax`. Null
+ * when the lift has under DIAL_MIN_SESSIONS sessions in the core, or no level (a hold, a bodyweight lift).
+ */
+export function dialIn(log: readonly SetEntry[], exercise: string, date: string, steps: [number, number], sets: number, repMin: number, repMax: number):
+  { weight: number; steps: 1 | 2; perSet: number[]; e1rm: number } | null {
+  const core = coreBefore(learnable(log), date);
+  const l = core?.lifts.get(liftKey(exercise));
+  const s = core && l && l.unit === 'lb' && l.sessions >= DIAL_MIN_SESSIONS ? strengthOf(core, exercise, date) : null;
+  if (!core || !l || !s || !(s.e1rm > 0) || !(s.kappa > 0)) return null;
+  const a = Math.max(0, l.aSame.mean);
+  const fatigue = (j: number) => { let f = 0; for (let i = 1; i <= j; i++) f += a * decay(core, i * core.gap); return f; };
+  const n = Math.max(1, sets);
+  const pred = (w: number, j: number) => s.kappa * (s.e1rm / w - 1) - AIM_RIR - fatigue(j);
+  const two = steps[1] > steps[0] && pred(steps[1], n - 1) >= repMin;
+  const weight = two ? steps[1] : steps[0];
+  const perSet = Array.from({ length: n }, (_, j) => clamp(Math.floor(pred(weight, j) + 1e-9), 1, repMax));
+  return { weight, steps: two ? 2 : 1, perSet, e1rm: s.e1rm };
+}
+
 export function learnedFor(log: readonly SetEntry[], exercise: string, date: string): { ladder: Ladder | null; drop: Drop | null } {
   log = learnable(log); // the log without sets marked not used (stats.learnable)
   // Only what was done before the day: a target doesn't move under you while you train.
@@ -328,6 +384,13 @@ export const countsAsSet = (s: SetEntry): boolean => isWorking(s) && testCounts(
  * sessions running must top the range before the weight goes up.
  */
 export interface TargetRules { plusOneRir: number; toppedSessions: number;
+  /**
+   * One topped session is enough when its sets at the top weight averaged this many in reserve or more (logged RIR; owner,
+   * round 69); 0–1 or none logged, `toppedSessions` as before. Left out: always `toppedSessions`.
+   */
+  oneToppedRir?: number;
+  /** An increase's weight (1 or 2 steps) and reps from the strength estimate (dialIn), where the lift has enough data. */
+  dialIn?: boolean;
   /** The days-since-the-lift term on the rep rule (learn/away, awayStep); left out: as TARGET_RULES has it. */
   away?: boolean }
 /**
@@ -338,7 +401,15 @@ export interface TargetRules { plusOneRir: number; toppedSessions: number;
  * target today, and only will once his log pins one. The 0.1 a day the readiness proxy found came from layoffs (15+ days, where
  * the layoff rule already aims at last time's average): under 15 days, first sets show −0.012 ± 0.042.
  */
-export const TARGET_RULES: TargetRules = { plusOneRir: 2, toppedSessions: 2, away: true };
+/*
+ * `oneToppedRir` on, `dialIn` off (round 69, scripts/backtest-progress, walk-forward on his log): one topped session at 2+ in
+ * reserve kept the rule's own accuracy at the planned weight (MAE 1.54 against 1.54 with the old ranges) and lets the weight go
+ * up sooner. The dial-in's reps at the new weight ran about 4 reps under what he did (a handful of increases): clearly worse
+ * than the jump rule's, so it stays off until a fit of it predicts as well.
+ */
+export const TARGET_RULES: TargetRules = { plusOneRir: 2, toppedSessions: 2, away: true, oneToppedRir: 2, dialIn: false };
+/** The rules before round 69 (two topped sessions always, one step at a time), for the backtest's comparison. */
+export const OLD_TARGET_RULES: TargetRules = { plusOneRir: 2, toppedSessions: 2, away: true };
 
 /** `gym`: where the lift is done today, when known: a Full stack session elsewhere doesn't hold this gym's weight (see `fullStack`). */
 export function nextTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned?: number | null, light = false,
@@ -384,13 +455,18 @@ const LIGHT_DROPS = new Set<TargetInput>(['hits', 'rir', 'drop', 'plan', 'bodywe
  * `max` (the range's top; a set already past it keeps its reps). Replayed on his log, repeating last time foretold his reps best
  * (off by 1.41 a set, against 1.61 for the old +1 a set after a hit, which hit 39 % of the time).
  */
-export function repStep(last: SetEntry[], max: number, plusOneRir = TARGET_RULES.plusOneRir): { aimed: number[]; rule: string; parts: TargetPart[] } {
+export function repStep(last: SetEntry[], max: number, plusOneRir = TARGET_RULES.plusOneRir, at?: string): { aimed: number[]; rule: string; parts: TargetPart[] } {
   const room = last.map((x) => x.rir != null && x.rir >= plusOneRir && (x.reps as number) < max);
   const aimed = last.map((x, i) => (x.reps as number) + (room[i] ? 1 : 0));
   const up = room.flatMap((r, i) => (r ? [i + 1] : []));
+  // What was read, said as it was (owner, round 69: "each had 2+" over one set read): only the sets at the top weight count.
+  const n = last.length, where = at ? ` at ${at}` : '';
+  const which = n === 1 ? `your one set${where}` : `all ${n} sets${where}`;
   const rule = !up.length ? `Same reps as last time: +1 only on a set you log at ${plusOneRir}+ in reserve`
-    : up.length === last.length ? `+1 rep a set: each had ${plusOneRir}+ in reserve last time` : `+1 rep on set ${up.join(', ')}: ${plusOneRir}+ in reserve last time`;
-  const parts: TargetPart[] = up.length ? [{ key: 'rir', what: 'Reps in reserve you logged', value: `${plusOneRir}+ on set ${up.join(', ')}: +1 there, the rest as last time`,
+    : up.length === n ? `+1 rep${n === 1 ? '' : ' a set'}: ${which} had ${plusOneRir}+ in reserve last time`
+    : `+1 rep on set ${up.join(', ')} of ${n}${where}: ${plusOneRir}+ in reserve last time`;
+  const parts: TargetPart[] = up.length ? [{ key: 'rir', what: 'Reps in reserve you logged',
+    value: up.length === n ? `${plusOneRir}+ on ${which}: +1 on ${n === 1 ? 'it' : 'each'}` : `${plusOneRir}+ on set ${up.join(', ')} of ${n}${where}: +1 there, the rest as last time`,
     evidence: { ev: 'b', method: `your log, replayed: last time’s reps foretold yours best; +1 only where you left ${plusOneRir} or more` } }] : [];
   return { aimed, rule, parts };
 }
@@ -586,9 +662,12 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     const testE = bestTest ? testE1rm(bestTest) : 0;
     const testReps = testE > 0 ? 30 * (testE / top - 1) : null;
     const bySets = atTop.length > 0 && total >= atTop.length * repMax - Math.min(2, atTop.length - 1) && minReps >= repMin;
-    return { all, bestN, atTop, total, minReps, bestTest, testE, testReps, bySets, byTest: testReps != null && testReps >= repMax - 1e-6 };
+    // Reps in reserve logged on those sets (4+ is 4), on average: what lets one topped session be enough (oneToppedRir).
+    const rirs = atTop.flatMap((x) => (x.rir != null ? [Math.min(4, Math.max(0, x.rir))] : []));
+    const rir = rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null;
+    return { all, bestN, atTop, total, minReps, bestTest, testE, testReps, bySets, byTest: testReps != null && testReps >= repMax - 1e-6, rir };
   };
-  const { all, bestN, atTop, total, minReps, bestTest, testE, testReps, bySets: toppedBySets, byTest } = read(last.sets);
+  const { all, bestN, atTop, total, minReps, bestTest, testE, testReps, bySets: toppedBySets, byTest, rir: rirNow } = read(last.sets);
   // The session before it, when it was at the same top weight: the range must be topped there too (owner, 2026-10-28: on his log
   // one topped session went up and held 12 times in 37).
   const priors = before.slice(Math.max(0, at) + 1).filter((x) => x.sets.some(isTraining)).slice(0, Math.max(0, rules.toppedSessions - 1))
@@ -641,8 +720,13 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   // Up once the range is topped two sessions running (owner, 2026-10-28), each by its sets or a test there (a test counts toward
   // progression: owner, 2026-10-19). Topped once: the same weight again, to top it twice.
   const toppedNow = toppedBySets || byTest;
-  const topped = toppedNow && toppedBefore;
+  // One topped session is enough when its sets had reserve to spare (owner, round 69): read off its actual reps, as above, and
+  // the reps in reserve logged on them (2+ on average); 0–1 or none logged, two sessions running as before.
+  const oneEnough = rules.oneToppedRir != null && toppedBySets && rirNow != null && rirNow >= rules.oneToppedRir - 1e-9;
+  const topped = toppedNow && (toppedBefore || oneEnough);
+  const onceUp = topped && !toppedBefore ? { rir: Math.round(rirNow! * 10) / 10 } : null;
   const toppedWhat = !topped ? (toppedNow ? 'Range topped once' : 'Range not topped yet')
+    : onceUp ? `Range topped last time, ${onceUp.rir} in reserve on average`
     : rules.toppedSessions <= 1 ? (toppedBySets ? 'Range topped last time' : 'Range topped by your test')
     : `Range topped ${rules.toppedSessions === 2 ? 'two' : rules.toppedSessions} sessions running${toppedBySets && priors.every((x) => x!.bySets) ? '' : ', with your test'}`;
   const testUp = !toppedBySets && byTest ? { byTest: { weight: bestTest!.weight, reps: bestTest!.reps as number, at: top } } : {};
@@ -656,7 +740,8 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   const u = unit ? ' s' : ' reps';
   const progress = (what: string): TargetPart => ({ key: 'progress', what, evidence: { ev: 'a', cite: PLOTKIN },
     value: `${total}${u} over ${atTop.length} × ${repMax}${unit ? ' s' : ''}${topped ? (prev ? `, and ${prev.total}${u} the time before` : '')
-      : toppedNow ? ': top it once more to go up' : `: up at ${need}${minReps < repMin ? `, every set ${repMin}+` : ''}, two sessions running`}` });
+      : toppedNow ? `: top it once more to go up${rules.oneToppedRir != null ? `, or once at ${rules.oneToppedRir}+ in reserve` : ''}`
+      : `: up at ${need}${minReps < repMin ? `, every set ${repMin}+` : ''}, two sessions running${rules.oneToppedRir != null ? ` (once, at ${rules.oneToppedRir}+ in reserve)` : ''}`}` });
   // Item 14: an assisted bodyweight lift whose range is topped takes a step less help: the rung below on its assisted machine's
   // stack (learned, item 01; a typed increment wins), up to bodyweight.
   if (body && top < 0 && topped) {
@@ -671,10 +756,24 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   if (top > 0 && topped && !stacked) {
     // The next loadable weight (item 01): a typed increment wins, else the learned ladder's next rung, else +increment.
     const typed = st.increment !== DEFAULT_INCREMENT;
-    const w = !typed && learned.ladder ? nextRung(learned.ladder, top) : top + st.increment;
+    const up1 = (x: number) => (!typed && learned.ladder ? nextRung(learned.ladder, x) : x + st.increment);
+    const one = up1(top);
+    // Dial-in (owner, round 69): the strength estimate from every recent set picks one step or two, and the reps there.
+    const nSets = planned != null && planned > 0 ? planned : atTop.length;
+    const dial = rules.dialIn && !unit && !body ? dialIn(entries, exercise, date, [one, up1(one)], nSets, repMin, repMax) : null;
+    const w = dial?.weight ?? one;
     const step = Math.round((w - top) * 100) / 100;
-    const base = { kind: 'increase' as const, weight: w, last: last.sets, done: { total, sets: atTop.length }, step, ...(range && { range }), ...testUp };
-    parts.push(progress(toppedWhat), ...rangeLines(), stepPart('Up', `${lb(top)} → ${lb(w)}`, typed, typed ? null : learned.ladder));
+    const base = { kind: 'increase' as const, weight: w, last: last.sets, done: { total, sets: atTop.length }, step, ...(range && { range }), ...testUp,
+      ...(onceUp && { toppedOnce: onceUp }) };
+    parts.push(progress(toppedWhat), ...rangeLines(), stepPart(dial?.steps === 2 ? 'Up two steps' : 'Up', `${lb(top)} → ${lb(w)}`, typed, typed ? null : learned.ladder));
+    if (dial) {
+      parts.push({ key: 'dial', what: 'Your strength, from your recent sets', value: `e1RM about ${Math.round(dial.e1rm)} lb: ${lb(w)} × ${dial.perSet.join(' · ')} leaves about ${AIM_RIR} in reserve${dial.steps === 2 ? ', so two steps up' : ''}`,
+        evidence: { ev: 'b', method: `the learning core's estimate from every working set of the lift (lighter ones too, reps in reserve counted), less your usual drop set to set` } });
+      planLine();
+      const perSet = dial.perSet;
+      return { ...base, reps: Math.min(...perSet), perSet, dial: { e1rm: Math.round(dial.e1rm), steps: dial.steps }, why: `+${lb(step)}${dial.steps === 2 ? ' (two steps)' : ''} · from your strength estimate`,
+        text: `Go up: ${lb(w)} × ${perSet.join(' · ')}`, parts };
+    }
     const drop = learned.drop;
     if (!unit && drop) {
       // Item 02: each set from last time's same set, less the learned drop (floored: a miss costs more than an easy day), so
@@ -710,8 +809,8 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   const shift = awayFit ? awayShift(awayFit, away, LAYOFF_AVERAGE_DAYS) : 0;
   const rep = unit ? holdStep(before.slice(Math.max(0, at)), atTop, repMax)
     : away >= LAYOFF_AVERAGE_DAYS ? layoffStep(atTop.map(unspotted), uncapped ? Infinity : repMax, away)
-    : shift ? awayStep(repStep(atTop.map(unspotted), uncapped ? Infinity : repMax, rules.plusOneRir), shift, uncapped ? Infinity : repMax, away, awayFit!)
-    : repStep(atTop.map(unspotted), uncapped ? Infinity : repMax, rules.plusOneRir);
+    : shift ? awayStep(repStep(atTop.map(unspotted), uncapped ? Infinity : repMax, rules.plusOneRir, lb(top)), shift, uncapped ? Infinity : repMax, away, awayFit!)
+    : repStep(atTop.map(unspotted), uncapped ? Infinity : repMax, rules.plusOneRir, lb(top));
   const { aimed, rule } = rep;
   // A plan with more sets than last time: the extra sets aim at the last one's number.
   const perSet = extend(aimed);

@@ -19,14 +19,14 @@ export type Needs = Equipment[][];
 /**
  * `m`: muscle weights — 1 trains it directly (the only weight the program builder counts), ¾ nearly, ½ indirectly, ¼ a little;
  * null for cardio, which counts minutes. `needs`: null when the gear is unknown. `p`: its movement pattern, if one of the six.
- * `iso`: isolation, so a 10–15 rep default. `aka`: other names it goes by (search, paste import, a typed name). `common`: listed
+ * `iso`: isolation (a shorter rest and no ramp set; its default range was 10–15 until round 69, now 8–12 like the rest). `aka`: other names it goes by (search, paste import, a typed name). `common`: listed
  * before searching. `program`: one the program builder, swaps and rotation may offer unasked; any other lift enters a program
  * only once it's logged or added to the gym (round 15, owner). `timed`: a hold, logged in seconds, not reps (round 32).
  */
 export interface Lift { name: string; m: Vector | null; needs: Needs | null; p?: Pattern; iso?: true; aka?: string[]; common?: true; program?: true; timed?: true;
   /** What one rep is, where it isn't a rep (round 69: a sled push's push length), for the reps field's label; plural, lower case. */
   unit?: string;
-  /** Its default rep range, where neither 8–12 nor the isolation 10–15 fits (a sled push counts lengths). */
+  /** Its default rep range, where 8–12 doesn't fit (a sled push counts lengths). */
   reps?: [number, number] }
 
 const PRESS: Vector = { Chest: 1, Triceps: 0.5, 'Front Delts': 0.5 };

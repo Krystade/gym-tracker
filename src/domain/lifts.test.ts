@@ -5,7 +5,7 @@ import { LIFTS, repUnit, resolveLift, wordKey } from './lifts';
 import { GOLDEN, GOLDEN_VARIATIONS } from './lifts.golden';
 import { MUSCLES, muscleVector } from './muscles';
 import { PREFERENCE } from './program';
-import { defaultSettings } from './progression';
+import { defaultSettings, isIsolationLift } from './progression';
 import { patternOf } from './rotation';
 
 describe('golden: every name the app knew before lifts.ts keeps its facts', () => {
@@ -19,7 +19,8 @@ describe('golden: every name the app knew before lifts.ts keeps its facts', () =
       expect(patternOf(g.name), 'pattern').toBe(g.p);
       expect(resolveLift(g.name).needs, 'gear').toEqual(g.needs);
       expect(gearOf(g.name), 'gear word').toBe(g.gear);
-      expect(defaultSettings(g.name, false).repMin >= 10, 'isolation').toBe(g.iso);
+      expect(isIsolationLift(g.name, false), 'isolation').toBe(g.iso);
+      expect(defaultSettings(g.name, false), 'every rep lift 8–12 (round 69)').toMatchObject({ repMin: 8, repMax: 12 });
       expect(CATALOG.includes(g.name), 'listed').toBe(g.listed);
       if (g.listed) expect(NEEDS[g.name]).toEqual(g.needs);
     });

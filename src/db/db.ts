@@ -241,6 +241,21 @@ export async function renameLift(from: string, to: string): Promise<number> {
 
 export const getAllSettings = async (): Promise<ExerciseSettings[]> => (await db()).getAll('settings');
 export const putSettings = async (s: ExerciseSettings): Promise<void> => { await (await db()).put('settings', s); };
+/**
+ * A one-time rewrite of the settings rows (round 69: the isolation default's 10–15 became 8–12): each row `fix` returns is put
+ * back, then `key` is marked done in config, so it runs once per profile (a range typed as 10–15 later stays). Returns how many.
+ */
+export async function migrateSettingsOnce(key: string, fix: (s: ExerciseSettings) => ExerciseSettings | null): Promise<number> {
+  const tx = (await db()).transaction(['config', 'settings'], 'readwrite');
+  const cfg = tx.objectStore('config');
+  if (await cfg.get(key)) { await tx.done; return 0; }
+  const st = tx.objectStore('settings');
+  let n = 0;
+  for (const s of (await st.getAll()) as ExerciseSettings[]) { const x = fix(s); if (x) { await st.put(x); n++; } }
+  await cfg.put({ key, at: new Date().toISOString(), n });
+  await tx.done;
+  return n;
+}
 /** One lift's settings, by settingsKey: gone when another phone renamed that lift. */
 export const deleteSettings = async (key: string): Promise<void> => { await (await db()).delete('settings', key); };
 /** The tag row: hidden built-ins and their own tags. Absent until first changed. */
@@ -692,7 +707,7 @@ export const putGyms = async (v: { gyms: Gym[]; active?: string }): Promise<void
 
 // Everything that belongs to one person. A profile's screens use these through boundDb, never the bare functions above.
 const PER_PROFILE = {
-  getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
+  getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, migrateSettingsOnce, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
   getBody, putBody, putBodyMany, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync, getPhotoMetas, getPhotoBlob, putPhoto, deletePhoto, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, addTombstone, getAliases, putAliases, getCloudSeen, putCloudSeen,
   getReplaced, putReplaced, deleteReplaced, pruneReplaced, getSyncSnapshot, applySynced, applySyncedMeta, getBin, restoreFromBin, mergeSyncedBin,
 };

@@ -1,4 +1,4 @@
-import { defaultSettings, settingsKey } from './progression';
+import { isIsolationLift, settingsKey } from './progression';
 import { daySets, doneAt, perLog, sameExercise } from './stats';
 import { addDays } from './analytics';
 import type { Program, ProgramDay } from './program';
@@ -80,7 +80,7 @@ function pacesOf(entries: readonly SetEntry[]): Paces {
   }
   const own = gapLists(days, (day, i) => inside.get(day)!(i));
   const iso: number[] = [], comp: number[] = [];
-  for (const [k, xs] of own) (defaultSettings(k).repMin >= 10 ? iso : comp).push(...xs);
+  for (const [k, xs] of own) (isIsolationLift(k) ? iso : comp).push(...xs);
   return {
     perSet: medians(own, MIN_SAMPLES), transition: sw.length >= MIN_SAMPLES ? median(sw) : DEFAULT_PACE.transition,
     byClass: { ...(iso.length >= MIN_SAMPLES && { isolation: median(iso) }), ...(comp.length >= MIN_SAMPLES && { compound: median(comp) }) },
@@ -88,7 +88,7 @@ function pacesOf(entries: readonly SetEntry[]): Paces {
 }
 
 export const perSetSeconds = (p: Paces, exercise: string): number =>
-  p.perSet.get(settingsKey(exercise)) ?? (defaultSettings(exercise).repMin >= 10 ? DEFAULT_PACE.isolation : DEFAULT_PACE.compound);
+  p.perSet.get(settingsKey(exercise)) ?? (isIsolationLift(exercise) ? DEFAULT_PACE.isolation : DEFAULT_PACE.compound);
 
 /**
  * (a) About how long a set itself takes: 2–4 s a rep (Schoenfeld, Ogborn & Krieger 2015, Sports Med 45:577: repetitions of 0.5–8 s
@@ -149,8 +149,8 @@ export function setWork(works: ReadonlyMap<string, { median: number; n: number }
  * prescribes; his own set-to-set gaps (5 – 7:30) are a habit, and never move it (owner, 2026-10-20).
  */
 const REST = { isolation: 120, compound: 180 } as const;
-/** A small (isolation) lift, by its default range: the rest timer's two classes, and the session forecast's two kinds. */
-export const isIsolation = (exercise: string) => defaultSettings(exercise).repMin >= 10;
+/** A small (isolation) lift (progression.isIsolationLift): the rest timer's two classes, and the session forecast's two kinds. */
+export const isIsolation = (exercise: string) => isIsolationLift(exercise);
 const defaultRest = (exercise: string) => (isIsolation(exercise) ? REST.isolation : REST.compound);
 
 /** A set done earlier in the session, for a learned rest (learn/rest): its lift, seconds before the set just done, its RIR. */

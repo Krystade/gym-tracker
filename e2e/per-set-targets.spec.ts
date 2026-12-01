@@ -19,7 +19,7 @@ test('the card lists each set’s target and the rule, and each set’s Reps sta
   const card = page.locator('[data-card="cable pushdown"]');
   const target = card.getByLabel('Target');
   await expect(target).toContainText('12 · 11 · 9 @ 120 lb');
-  await expect(target.locator('.target-why')).toHaveText('+1 rep on set 1, 3: 2+ in reserve last time');
+  await expect(target.locator('.target-why')).toHaveText('+1 rep on set 1, 3 of 3 at 120 lb: 2+ in reserve last time');
   const reps = card.getByRole('textbox', { name: 'Reps' });
   await expect(reps).toHaveValue('12');
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
