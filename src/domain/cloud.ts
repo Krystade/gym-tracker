@@ -1,6 +1,7 @@
 import { BODY_FIELDS, mergeDay, type BodyDay } from './body';
 import type { SetEntry } from './types';
 import { isBuddyKey, mergeBuddyItem } from './buddies/kept';
+import { binOfMonth, mergeBin, type BinEntry } from './bin';
 
 /**
  * One month of a log in the cloud. `deleted` maps a deleted set's id to when it went (epoch ms), so a delete on one phone
@@ -10,9 +11,17 @@ export interface CloudMonth {
   sets: SetEntry[]; body: BodyDay[]; deleted: Record<string, number>; updatedAt: number;
   /** The month's PR set ids, worked out by the phone that wrote it from its whole log (cloud/sync), for friends' PR badges. */
   prs?: string[];
+  /**
+   * The month's deleted sets, kept whole for 30 days to restore (domain/bin), by the set's date; absent while there are none. Only
+   * what can come back: `deleted` is what a sync deletes by.
+   */
+  bin?: BinEntry[];
 }
-/** `tombAt`: when this phone deleted a set (epoch ms); a tombstone from before round 10, or one a sync brought, has none. */
-export interface LocalMonth { sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt?: Record<string, number> }
+/**
+ * `tombAt`: when this phone deleted a set (epoch ms); a tombstone from before round 10, or one a sync brought, has none. `bin`: the
+ * phone's deleted sets of the month (domain/bin).
+ */
+export interface LocalMonth { sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt?: Record<string, number>; bin?: BinEntry[] }
 export interface Merged { doc: CloudMonth; importSets: SetEntry[]; deleteIds: string[]; importBody: BodyDay[]; changed: boolean }
 
 export const monthOf = (date: string) => date.slice(0, 7);
@@ -33,6 +42,7 @@ export const lifeStamp = (s: SetEntry) => Math.max(s.seq, editStamp(s));
  * it's newer than everything done to that set, so an edit made after a delete brings the set back. A delete stays in `deleted`
  * even when a newer set beat it, so a phone still holding its tombstone sees the set is newer and takes it rather than deleting
  * it again. Body days: per field the same, the newer edit winning and the cloud's winning a tie; a field only one side has fills in.
+ * The bin: both sides' deleted sets as one (domain/bin mergeBin), those past 30 days gone; left out while it's empty.
  */
 export function mergeMonth(local: LocalMonth, remote: CloudMonth | null, now: number): Merged {
   const mine = new Map(local.sets.map((s) => [s.id, s]));
@@ -55,7 +65,8 @@ export function mergeMonth(local: LocalMonth, remote: CloudMonth | null, now: nu
   }
 
   const { body, importBody } = mergeBodyDays(local.body, remote?.body ?? []);
-  const doc = clean<CloudMonth>({ sets: live.sort(byTime), body, deleted, updatedAt: now });
+  const bin = mergeBin(local.bin ?? [], Array.isArray(remote?.bin) ? remote.bin : [], now);
+  const doc = clean<CloudMonth>({ sets: live.sort(byTime), body, deleted, updatedAt: now, ...(bin.length && { bin }) });
   const changed = !remote || contentKey(doc) !== contentKey(clean(remote));
   return { doc, importSets: clean(importSets), deleteIds, importBody, changed };
 }
@@ -99,7 +110,8 @@ export function mergeMonthKept(local: LocalMonth, shared: CloudMonth | null, kep
   const legacy = Array.isArray(shared?.body) ? shared.body : [];
   const keptBody = Array.isArray(kept?.body) ? kept.body : [];
   const remote: CloudMonth | null = shared || kept
-    ? { sets: shared?.sets ?? [], deleted: shared?.deleted ?? {}, updatedAt: shared?.updatedAt ?? 0, body: legacy.length ? mergeBodyDays(legacy, keptBody).body : keptBody }
+    ? { sets: shared?.sets ?? [], deleted: shared?.deleted ?? {}, updatedAt: shared?.updatedAt ?? 0, body: legacy.length ? mergeBodyDays(legacy, keptBody).body : keptBody,
+      ...(shared?.bin && { bin: shared.bin }) }
     : null;
   const merged = mergeMonth(local, remote, now);
   const keptChanged = bodyKey(merged.doc.body) !== bodyKey(keptBody);
@@ -114,18 +126,19 @@ export function mergeMonthKept(local: LocalMonth, shared: CloudMonth | null, kep
 const cloudWins = (mine: number, theirs: number, differ: boolean) => theirs > mine || (theirs === mine && differ);
 
 // Sorted keys at every level: a body day's edit times, or a set's target, read back from Firestore in another order are no change.
-const contentKey = (m: Pick<CloudMonth, 'sets' | 'body' | 'deleted'>) =>
-  JSON.stringify(deep([[...m.sets].sort(byTime), [...m.body].sort((a, b) => (a.date < b.date ? -1 : 1)), m.deleted]));
+const contentKey = (m: Pick<CloudMonth, 'sets' | 'body' | 'deleted' | 'bin'>) =>
+  JSON.stringify(deep([[...m.sets].sort(byTime), [...m.body].sort((a, b) => (a.date < b.date ? -1 : 1)), m.deleted, Array.isArray(m.bin) ? m.bin : []]));
 const bodyKey = (body: BodyDay[]) => JSON.stringify(deep([...body].sort((a, b) => (a.date < b.date ? -1 : 1))));
 const stable = (o: object) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-/** The phone's log, grouped by month (tombstones by the date in their id). */
-export function splitByMonth(sets: SetEntry[], body: BodyDay[], tombstones: Set<string>, tombAt: Record<string, number> = {}): Map<string, LocalMonth> {
+/** The phone's log, grouped by month (tombstones by the date in their id; the bin's deleted sets by theirs, in a month's own entry only if it has others). */
+export function splitByMonth(sets: SetEntry[], body: BodyDay[], tombstones: Set<string>, tombAt: Record<string, number> = {}, bin: readonly BinEntry[] = []): Map<string, LocalMonth> {
   const out = new Map<string, LocalMonth>();
   const at = (m: string) => { let x = out.get(m); if (!x) out.set(m, (x = { sets: [], body: [], tombstones: new Set(), tombAt })); return x; };
   for (const s of sets) at(monthOf(s.date)).sets.push(s);
   for (const d of body) at(monthOf(d.date)).body.push(d);
   for (const id of tombstones) { const m = monthOfId(id); if (m) at(m).tombstones.add(id); }
+  for (const [m, x] of out) { const b = binOfMonth(bin, m); if (b.length) x.bin = b; }
   return out;
 }
 

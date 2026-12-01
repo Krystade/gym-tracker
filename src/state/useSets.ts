@@ -7,6 +7,7 @@ import { diffSets } from '../domain/csv';
 import { importOverlap } from '../domain/duplicates';
 import type { SetEntry } from '../domain/types';
 import { asBuiltIns } from '../domain/tags';
+import { binKey, restoredSet, type BinEntry } from '../domain/bin';
 
 // Other open copies of the app (a Safari tab beside the installed app) hear about each change and re-read.
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('gym-tracker-sets') : null;
@@ -15,17 +16,22 @@ export function useSets() {
   const db = useDb();
   const profile = useProfileId();
   const [entries, setEntries] = useState<SetEntry[]>([]);
+  // Sets deleted in the last 30 days, kept whole to restore (domain/bin): More › Deleted sets.
+  const [bin, setBin] = useState<BinEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef(entries);
   ref.current = entries;
 
+  /** The bin as stored; a failed read keeps the list as it was (it's only what can be put back). */
+  const reloadBin = useCallback(async () => { try { setBin(await db.getBin()); } catch { /* the list as it was */ } }, []);
   const reload = useCallback(async () => {
     // Own tags that are built-ins now (Form fail, Full stack…) read as those built-ins (domain/tags asBuiltIns); stored as they were.
     try { setEntries((await db.getAllSets()).map(asBuiltIns)); setError(null); }
     catch (e) { setError(`Could not read saved sets: ${String(e)}`); }
     finally { setLoading(false); }
-  }, []);
+    await reloadBin();
+  }, [reloadBin]);
   useEffect(() => {
     setBlockedHandler(() => setError('Updating the app’s storage — close any other Gym Tracker tabs or windows to finish.'));
     void reload();
@@ -78,9 +84,10 @@ export function useSets() {
   const remove = useCallback(async (id: string): Promise<boolean> => {
     try { await db.deleteSetWithTombstone(id); } catch (err) { fail('Deleting', err); return false; }
     setEntries((xs) => xs.filter((x) => x.id !== id));
+    void reloadBin();
     announce();
     return true;
-  }, []);
+  }, [reloadBin]);
 
   /** Many sets deleted at once (Duplicate imports), each with its tombstone, so every device syncing drops them too. */
   const removeMany = useCallback(async (ids: string[]): Promise<boolean> => {
@@ -88,9 +95,10 @@ export function useSets() {
     const gone = new Set(ids);
     ref.current = ref.current.filter((x) => !gone.has(x.id));
     setEntries(ref.current);
+    void reloadBin();
     announce();
     return true;
-  }, []);
+  }, [reloadBin]);
 
   /** Undo for removeMany: each set back, stamped like restore so the delete it undoes can't win again in sync. */
   const restoreMany = useCallback(async (gone: SetEntry[]): Promise<boolean> => {
@@ -99,9 +107,24 @@ export function useSets() {
     const back = new Set(es.map((e) => e.id));
     ref.current = [...ref.current.filter((x) => !back.has(x.id)), ...es];
     setEntries(ref.current);
+    void reloadBin();
     announce();
     return true;
-  }, []);
+  }, [reloadBin]);
+
+  /**
+   * A set from More › Deleted sets put back (domain/bin restoredSet: under its own id, or as the lift's next set that day if a set
+   * logged since holds it), stamped like restore so the delete can't win again in sync. The set put back, or null if it failed.
+   */
+  const restoreDeleted = useCallback(async (e: BinEntry): Promise<SetEntry | null> => {
+    const s = restoredSet(e, ref.current, Date.now());
+    try { await db.restoreFromBin(s, binKey(e)); } catch (err) { fail('Restoring the set', err); return null; }
+    ref.current = [...ref.current.filter((x) => x.id !== s.id), s];
+    setEntries(ref.current);
+    await reloadBin();
+    announce();
+    return s;
+  }, [reloadBin]);
 
   /** A sync saved sets straight to the database (db applySynced): re-read, and tell the other open copies. */
   const synced = useCallback(async () => { await reload(); announce(); }, [reload]);
@@ -112,9 +135,10 @@ export function useSets() {
     try { await db.restoreSet(e); } catch (err) { fail('Undoing the delete', err); return false; }
     ref.current = [...ref.current.filter((x) => x.id !== e.id), e];
     setEntries(ref.current);
+    void reloadBin();
     announce();
     return true;
-  }, []);
+  }, [reloadBin]);
 
   /** A copy a sync replaced, put back as a new edit (stamped now, so it wins on every phone), deleted or not. */
   const reapply = useCallback(async (copy: SetEntry): Promise<boolean> => {
@@ -149,6 +173,6 @@ export function useSets() {
     return { ...d, overlap: importOverlap(all, d.fresh) };
   }, [db]);
 
-  return { entries, loading, error, add, update, updateMany, remove, removeMany, synced, restore, restoreMany, reapply, rename, importEntries, diff };
+  return { entries, bin, loading, error, add, update, updateMany, remove, removeMany, synced, restore, restoreMany, restoreDeleted, reloadBin, reapply, rename, importEntries, diff };
 }
 export type SetsStore = ReturnType<typeof useSets>;

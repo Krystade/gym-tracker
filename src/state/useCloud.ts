@@ -68,6 +68,7 @@ export function useCloud(store: SetsStore, body: BodyStore, person: Person, meta
         ...log, seen: prev && !first ? prev.seen : {}, meta: await readMeta(db), metaSeen: (prev && !first && prev.meta) || { items: {}, at: 0 },
       }, phoneApply(db, {
         log: async () => { await latest.current.store.synced(); await latest.current.body.reload(); },
+        bin: () => latest.current.store.reloadBin(),
         meta: () => latest.current.meta.reload(), replaced: replacedChanged,
       }));
       // Changed here while the sync was out, so left as it is: one more sync straight after sends it up (or merges it). Only one,

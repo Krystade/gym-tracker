@@ -1548,6 +1548,13 @@ describe('limits (r28)', () => {
     await assertSucceeds(m('2026-11', { body: Array.from({ length: 100 }, (_, i) => i) }));
     await assertFails(m('2026-11', { body: Array.from({ length: 101 }, (_, i) => i) }));
     await assertFails(m('2026-11', { prs: Array.from({ length: 5001 }, (_, i) => i) }));
+    // Deleted sets, kept whole to restore (owner, 2026-11-30): a list, up to 1,000.
+    const binned = { at: 1, set: { id: 'app|2026-11-02|squat|1', date: '2026-11-02', exercise: 'Squat', flags: [] } };
+    await assertSucceeds(m('2026-11', { bin: [binned] }));
+    await assertSucceeds(m('2026-11', { bin: Array.from({ length: 1000 }, () => binned) }));
+    await assertFails(m('2026-11', { bin: Array.from({ length: 1001 }, () => binned) }));
+    await assertFails(m('2026-11', { bin: { a: binned } }));
+    await assertFails(m('2026-11', { bin: 'x' }));
     await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice/months/2026-11')));
   });
   it('settings: the index, the settings document and a plan archive a year, in their shapes; nothing else', async () => {

@@ -305,6 +305,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 /* Remove on a card with sets asks first, just above the card (owner, 2026-11-30). */
 .confirm-delete.swipe-confirm { margin: 0 0 8px; }
 .swipe-confirm-q { margin: 0; font-weight: 600; }
+.swipe-confirm-why { margin: 2px 0 8px; }
 /* What came off today, with its Undo for 5 s: above the tab bar and the rest bar. */
 .remove-toast { position: fixed; z-index: 5; left: calc(16px + var(--sal)); right: calc(16px + var(--sar)); bottom: calc(57px + var(--sab) + var(--rest-h, 0px) + 8px);
   display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 4px 4px 16px; border-radius: var(--r-group); background: var(--surface-2);
@@ -829,6 +830,14 @@ details.builder[open] > summary { margin-bottom: 8px; }
 .replaced-pair p { margin: 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); display: grid; align-content: start; gap: 2px; overflow-wrap: anywhere; }
 .replaced-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .replaced-actions button { flex: 1 1 auto; }
+/* More › Deleted sets (owner, 2026-11-30): each delete's sets under when it went, a Restore on each. */
+.deleted-groups, .deleted-list { list-style: none; padding: 0; margin: 0; }
+.deleted-group + .deleted-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.deleted-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.deleted-list li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 0; }
+.deleted-list li + li { border-top: 1px solid var(--line); }
+.deleted-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.deleted-list .mini, .deleted-head .mini { flex: none; color: var(--accent-text); }
 
 /* More → Duplicate imports */
 .dupes > p { margin: 0 0 6px; }

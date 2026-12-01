@@ -13,6 +13,7 @@ import { settingsKey } from '../domain/progression';
 import type { TagPrefs } from '../domain/tags';
 import type { CycleDay } from '../domain/cycle';
 import { replacements, stillTaken, type Replaced, type Taken } from '../domain/replaced';
+import { binKey, markBack, mergeBin, toBin, type BinEntry } from '../domain/bin';
 import { cleanStatus } from '../domain/crew';
 import { parseBuddies, parseLead, parsePrefs, type BuddyPrefs, type BuddyPrefsMap, type Lead } from '../domain/buddies/kept';
 import { parseSpend, type Spend } from '../domain/buddies/gacha';
@@ -143,14 +144,19 @@ const withTombstones = (cur: Tombstones | undefined, ids: string[], at: number |
  * `at`: when it was deleted; null for a delete another phone made, which the cloud has the time of.
  */
 export const deleteSetWithTombstone = (id: string, at: number | null = Date.now()): Promise<void> => deleteSetsWithTombstones([id], at);
-/** deleteSetWithTombstone for many sets at once (Duplicate imports): all of them and their tombstones, or none. */
+/**
+ * deleteSetWithTombstone for many sets at once (Duplicate imports): all of them and their tombstones, or none. A delete made here
+ * (`at` given) keeps each set whole in the bin for 30 days (domain/bin), to restore from More › Deleted sets.
+ */
 export async function deleteSetsWithTombstones(ids: string[], at: number | null = Date.now()): Promise<void> {
   const tx = (await db()).transaction([STORE, 'config'], 'readwrite');
   try {
     const sets = tx.objectStore(STORE);
+    const gone = at == null ? [] : (await Promise.all(ids.map((id) => sets.get(id) as Promise<SetEntry | undefined>))).filter((s): s is SetEntry => !!s);
     for (const id of ids) sets.delete(id).catch(() => {}); // tx.done carries the failure
     const cfg = tx.objectStore('config');
     await cfg.put(withTombstones(await cfg.get('deleted'), ids, at));
+    if (at != null && gone.length) await cfg.put(binRow(toBin(binItems(await cfg.get('bin')), gone, at)));
   } catch (e) {
     // Otherwise the delete would still commit without its tombstone. A failed write may have aborted it already.
     try { tx.abort(); } catch { /* already aborted: keep the real error */ }
@@ -162,15 +168,40 @@ export async function deleteSetsWithTombstones(ids: string[], at: number | null 
 
 /** Undoes a delete: the set goes back and its tombstone goes, in one transaction. */
 export const restoreSet = (e: SetEntry): Promise<void> => restoreSets([e]);
-/** restoreSet for many sets at once (Duplicate imports' Undo). */
-export async function restoreSets(es: SetEntry[]): Promise<void> {
+/**
+ * restoreSet for many sets at once (Duplicate imports' Undo). Each set's newest delete in the bin is marked put back (domain/bin
+ * markBack), so Deleted sets no longer offers it; `key`: the bin entry being restored instead (a set put back under a new id).
+ */
+export async function restoreSets(es: SetEntry[], key?: string): Promise<void> {
   const tx = (await db()).transaction([STORE, 'config'], 'readwrite');
   const cfg = tx.objectStore('config');
-  const cur: Tombstones | undefined = await cfg.get('deleted');
+  const [cur, bin] = await Promise.all([cfg.get('deleted') as Promise<Tombstones | undefined>, cfg.get('bin') as Promise<BinRow | undefined>]);
   const back = new Set(es.map((e) => e.id));
   const at = Object.fromEntries(Object.entries(cur?.at ?? {}).filter(([id]) => !back.has(id)));
+  const now = es[0]?.restoredAt ?? Date.now();
+  const items = binItems(bin);
+  const marked = key ? items.map((e) => (binKey(e) === key && e.back == null ? { ...e, back: now } : e)) : markBack(items, es.map((e) => e.id), now);
   const sets = tx.objectStore(STORE);
-  await Promise.all([...es.map((e) => sets.put(e)), cfg.put({ key: 'deleted', ids: (cur?.ids ?? []).filter((x) => !back.has(x)), at }), tx.done]);
+  await Promise.all([...es.map((e) => sets.put(e)), cfg.put({ key: 'deleted', ids: (cur?.ids ?? []).filter((x) => !back.has(x)), at }),
+    ...(bin ? [cfg.put(binRow(marked))] : []), tx.done]);
+}
+
+/** The bin (domain/bin): sets deleted in the last 30 days, kept whole, on this phone and synced. */
+interface BinRow { key: 'bin'; items: BinEntry[] }
+const binItems = (r: BinRow | undefined): BinEntry[] => (Array.isArray(r?.items) ? r.items : []);
+const binRow = (items: BinEntry[]): BinRow => ({ key: 'bin', items });
+/** The bin as it stands, the entries past 30 days left out. */
+export async function getBin(): Promise<BinEntry[]> {
+  return mergeBin(binItems(await (await db()).get('config', 'bin')), [], Date.now());
+}
+/** Puts a deleted set back from the bin: `set` (domain/bin restoredSet) and its entry `key` marked put back, in one transaction. */
+export const restoreFromBin = (set: SetEntry, key: string): Promise<void> => restoreSets([set], key);
+/** A sync's copy of the bin's entries (CloudMonth.bin), merged into this phone's (domain/bin mergeBin). */
+export async function mergeSyncedBin(entries: readonly BinEntry[], now = Date.now()): Promise<void> {
+  if (!entries.length) return;
+  const tx = (await db()).transaction('config', 'readwrite');
+  const cur = binItems(await tx.store.get('bin'));
+  await Promise.all([tx.store.put(binRow(mergeBin(cur, entries, now))), tx.done]);
 }
 
 /**
@@ -522,11 +553,11 @@ export async function addTombstone(id: string, at: number | null = Date.now()): 
 }
 
 /** The log as a sync reads it: sets, body days and tombstones in one read, so a change can't land between them. */
-export async function getSyncSnapshot(): Promise<{ sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt: Record<string, number> }> {
+export async function getSyncSnapshot(): Promise<{ sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt: Record<string, number>; bin: BinEntry[] }> {
   const tx = (await db()).transaction([STORE, 'body', 'config']);
-  const [sets, body, t] = await Promise.all([tx.objectStore(STORE).getAll() as Promise<SetEntry[]>, tx.objectStore('body').getAll() as Promise<BodyDay[]>,
-    tx.objectStore('config').get('deleted') as Promise<Tombstones | undefined>, tx.done]);
-  return { sets, body, tombstones: new Set(t?.ids ?? []), tombAt: t?.at ?? {} };
+  const [sets, body, t, b] = await Promise.all([tx.objectStore(STORE).getAll() as Promise<SetEntry[]>, tx.objectStore('body').getAll() as Promise<BodyDay[]>,
+    tx.objectStore('config').get('deleted') as Promise<Tombstones | undefined>, tx.objectStore('config').get('bin') as Promise<BinRow | undefined>, tx.done]);
+  return { sets, body, tombstones: new Set(t?.ids ?? []), tombAt: t?.at ?? {}, bin: binItems(b) };
 }
 
 /**
@@ -663,7 +694,7 @@ export const putGyms = async (v: { gyms: Gym[]; active?: string }): Promise<void
 const PER_PROFILE = {
   getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
   getBody, putBody, putBodyMany, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync, getPhotoMetas, getPhotoBlob, putPhoto, deletePhoto, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, addTombstone, getAliases, putAliases, getCloudSeen, putCloudSeen,
-  getReplaced, putReplaced, deleteReplaced, pruneReplaced, getSyncSnapshot, applySynced, applySyncedMeta,
+  getReplaced, putReplaced, deleteReplaced, pruneReplaced, getSyncSnapshot, applySynced, applySyncedMeta, getBin, restoreFromBin, mergeSyncedBin,
 };
 export type ProfileDb = typeof PER_PROFILE;
 const bound = new Map<string, ProfileDb>();

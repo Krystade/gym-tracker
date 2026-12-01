@@ -18,6 +18,7 @@ import type { MoreAt } from './MoreScreens';
 import { isOwner } from '../cloud/owner';
 import { useProfileId } from '../state/profileDb';
 import { perSideOffered } from './PerSideReview';
+import { BIN_DAYS, shownBin } from '../domain/bin';
 
 /**
  * The More tab (IA plan A3, owner 2026-10-21): rows in four groups, each opening its screen, so the whole tab is one screen.
@@ -36,6 +37,7 @@ export function DataScreen({ store, profile, programs, gyms, photos, backup, clo
   const shots = photos.metas.length;
   const profileId = useProfileId();
   const perSide = useMemo(() => perSideOffered(store.entries, profileId), [store.entries, profileId]);
+  const deleted = shownBin(store.bin).length;
   return (
     <>
       <h1>More</h1>
@@ -61,6 +63,7 @@ export function DataScreen({ store, profile, programs, gyms, photos, backup, clo
         {PUSH_ON && <Row name="Notifications" sub="Reminders, friends and the weekly recap" onClick={() => onOpen('notifications')} />}
         <Row name="Backup, import and export" sub={[plural(store.entries.length, 'set'), backup.mark === undefined ? null : backup.mark?.at ? `backed up ${time(backup.mark.at)}` : 'no backup yet'].filter(Boolean).join(' · ')}
           note={persisted === false || backup.due ? <><span aria-hidden="true">!</span><span className="sr-only">{backup.due ? 'Photos not backed up' : 'Storage not marked persistent'}</span></> : undefined} warn onClick={() => onOpen('backup')} />
+        <Row name="Deleted sets" sub={`Kept ${BIN_DAYS} days, to restore`} note={deleted ? String(deleted) : undefined} onClick={() => onOpen('deleted')} />
         {/* The app's owner alone (social S4): the board's reports. */}
         {cloud.mine && isOwner(cloud.link?.uid) && <Row name="Board review" sub="Reported posts · owner only" onClick={() => onOpen('review')} />}
       </Group>

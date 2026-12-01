@@ -168,3 +168,34 @@ describe('a setting changed on this phone while a sync is out', () => {
     expect(cloudItems(store.docs)).toEqual({ 'settings:bench press': X3 });
   });
 });
+
+describe('deleted sets reach the other phone, to restore there (owner, 2026-11-30)', () => {
+  /** One sync of profile `id`'s database, as useCloud does. */
+  let tick = 0; // each sync a moment later, as the index's times tell the phones what changed
+  const syncOf = async (cloud: Cloud, id: string, prev?: Prev) => {
+    const db = boundDb(id);
+    return syncCloud(cloud, 'u1', { ...(await db.getSyncSnapshot()), seen: prev?.seen ?? {}, meta: await readMeta(db), metaSeen: prev?.metaSeen ?? { items: {}, at: 0 } }, phoneApply(db), NOW + ++tick);
+  };
+  it('a delete on one phone puts the set in the other’s bin; restored there, it comes back on the first and leaves both bins', async () => {
+    const a = boundDb('main'), b = boundDb('phone-b');
+    await a.putSet(S);
+    const store = fakeStore({});
+    const a1 = await syncOf(store.cloud, 'main');
+    const b1 = await syncOf(store.cloud, 'phone-b');
+    expect(await b.getAllSets()).toHaveLength(1);
+    await a.deleteSetWithTombstone(S.id);
+    const a2 = await syncOf(store.cloud, 'main', a1);
+    expect((store.docs[MONTH].bin as unknown[]).length).toBe(1);
+    const b2 = await syncOf(store.cloud, 'phone-b', b1);
+    expect(await b.getAllSets()).toEqual([]);
+    const [kept] = await b.getBin();
+    expect(kept.set).toEqual(S);
+    // Restored on the second phone, under its own id.
+    await b.restoreFromBin({ ...kept.set, restoredAt: Date.now() }, `${kept.set.id}@${kept.at}`);
+    await syncOf(store.cloud, 'phone-b', b2);
+    await syncOf(store.cloud, 'main', a2);
+    expect((await a.getAllSets()).map((s) => s.id)).toEqual([S.id]);
+    expect((await a.getBin()).filter((e) => e.back == null)).toEqual([]);
+    expect((await b.getBin()).filter((e) => e.back == null)).toEqual([]);
+  });
+});

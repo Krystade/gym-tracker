@@ -196,3 +196,63 @@ async function swipeRemove(page: Page, card: Locator) {
   await expect(remove).toBeVisible();
   await remove.click();
 }
+
+test('deleted sets stay 30 days in More › Deleted sets: each restores on its own, a delete’s sets all at once', async ({ page }) => {
+  await start(page);
+  const curl = await add(page, 'DB Curl');
+  await logSet(curl);
+  await logSet(curl);
+  await swipeRemove(page, curl);
+  const ask = page.getByRole('group', { name: 'Delete 2 sets?' });
+  await expect(ask).toContainText('Kept 30 days in More › Deleted sets');
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(curl).toHaveCount(0);
+  await page.clock.runFor(6_000); // past the toast's Undo
+  await goto(page, 'More');
+  await expect(page.getByRole('main').getByRole('button', { name: /^Deleted sets/ })).toContainText('2');
+  await goto(page, 'Deleted sets');
+  await expect(page.getByRole('heading', { name: 'Deleted sets', level: 1 })).toBeVisible();
+  const list = page.getByRole('list', { name: 'Deleted sets' });
+  await expect(list).toContainText('2 sets');
+  await expect(list.getByRole('button', { name: /^Restore DB Curl/ })).toHaveCount(2);
+  for (const b of await list.getByRole('button').all()) await big(b);
+  await page.screenshot({ path: 'screenshots/r69-deleted-sets.png' });
+  await list.getByRole('button', { name: /^Restore DB Curl/ }).first().click();
+  await expect(page.getByRole('status')).toContainText('Restored DB Curl 40 × 10');
+  await expect(list.getByRole('button', { name: /^Restore DB Curl/ })).toHaveCount(1);
+  // Back on its day, after a reload too.
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(curl.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(1);
+  await goto(page, 'Deleted sets');
+  await page.getByRole('button', { name: /^Restore DB Curl/ }).click();
+  await expect(page.getByText('Nothing deleted in the last 30 days.')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/r69-deleted-empty.png' });
+  await goto(page, 'Today');
+  await expect(curl.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(2);
+});
+
+test('a planned lift’s sets restored from Deleted sets count in the plan again', async ({ page }) => {
+  await start(page);
+  await openProgram(page);
+  await page.getByRole('textbox', { name: 'Days per week' }).fill('2');
+  await page.getByRole('textbox', { name: 'Sets per session' }).fill('14');
+  await page.getByRole('button', { name: 'Build program' }).click();
+  await expect(page.locator('section').filter({ has: page.getByRole('heading', { name: /^Day A/ }) }).first()).toBeVisible();
+  await page.getByRole('button', { name: '‹ Back' }).click();
+  const slots = page.getByRole('list', { name: 'Planned exercises' });
+  const first = (await slots.locator('.plan-name').first().getAttribute('data-exercise'))!;
+  await slots.locator('.plan-name').first().click();
+  const card = page.locator(`[data-card="${first.toLowerCase()}"]`);
+  await logSet(card);
+  await swipeRemove(page, card);
+  await page.getByRole('group', { name: 'Delete 1 set?' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(slots.getByRole('listitem').first()).toContainText('Skipped');
+  await page.clock.runFor(6_000);
+  await goto(page, 'Deleted sets');
+  await page.getByRole('button', { name: new RegExp(`^Restore ${first} 40 × 10, `) }).click();
+  await expect(page.getByRole('status')).toContainText(`Restored ${first} 40 × 10`);
+  await goto(page, 'Today');
+  await expect(slots.getByRole('listitem').first()).not.toContainText('Skipped');
+  await expect(slots.getByRole('listitem').first().locator('.plan-count')).toHaveText(/^1\//);
+});

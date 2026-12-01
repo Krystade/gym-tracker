@@ -7,6 +7,7 @@ import { addDays } from '../domain/analytics';
 import { localDate } from '../domain/ids';
 import type { Cloud } from './firebase';
 import type { ProfileDb } from '../db/db';
+import type { BinEntry } from '../domain/bin';
 
 /**
  * What the last sync left your settings as: each item's fingerprint, and the cloud copy's time. `plansFrom`: the first date whose
@@ -14,7 +15,8 @@ import type { ProfileDb } from '../db/db';
  */
 export interface MetaSeen { items: Record<string, string>; at: number; plansFrom?: string }
 /** `tombAt`: when each set deleted on this phone went (see db getTombstoneTimes). */
-export interface SyncInput { sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt?: Record<string, number>; seen: Seen; meta: MetaItems; metaSeen: MetaSeen }
+/** `bin`: the sets deleted on this phone in the last 30 days, kept whole (domain/bin). */
+export interface SyncInput { sets: SetEntry[]; body: BodyDay[]; tombstones: Set<string>; tombAt?: Record<string, number>; bin?: BinEntry[]; seen: Seen; meta: MetaItems; metaSeen: MetaSeen }
 /** What a month's save took (`taken`), this phone's values it kept aside (`replaced`), and how many sets and body fields it left. */
 export interface Applied { taken: Taken; replaced: Replaced[]; skipped: number }
 /**
@@ -26,6 +28,8 @@ export interface SyncApply {
   applyMonth: (base: { sets: SetEntry[]; body: BodyDay[] }, taken: Taken, now: number) => Promise<Applied>;
   /** Settings: those the cloud had newer (`pull`), and those deleted on another phone (`remove`: a renamed lift's, say). */
   applyMeta: (base: MetaItems, pull: MetaItems, remove: string[]) => Promise<{ pulled: number; removed: number; skipped: number }>;
+  /** A month's deleted sets as merged (CloudMonth.bin), into this phone's bin (db mergeSyncedBin). */
+  applyBin?: (bin: BinEntry[], now: number) => Promise<void>;
 }
 /**
  * `replaced`: this phone's values kept aside because the sync replaced them; `replacedSets`, how many of them were sets.
@@ -37,7 +41,7 @@ export interface SyncOutcome { seen: Seen; metaSeen: MetaSeen; pulled: number; p
  * The phone's side of a sync, on one profile's database (shared with Restore from backup, state/useBackup). `after` re-reads what a save
  * changed: the log (sets and body days), the settings, the list of copies a sync replaced.
  */
-export function phoneApply(db: Pick<ProfileDb, 'applySynced' | 'applySyncedMeta'>, after: { log?: () => unknown; meta?: () => unknown; replaced?: () => unknown } = {}): SyncApply {
+export function phoneApply(db: Pick<ProfileDb, 'applySynced' | 'applySyncedMeta'> & Partial<Pick<ProfileDb, 'mergeSyncedBin'>>, after: { log?: () => unknown; meta?: () => unknown; replaced?: () => unknown; bin?: () => unknown } = {}): SyncApply {
   return {
     applyMonth: async (base, taken, now) => {
       const r = await db.applySynced(base, taken, now);
@@ -50,6 +54,7 @@ export function phoneApply(db: Pick<ProfileDb, 'applySynced' | 'applySyncedMeta'
       if (r.pulled || r.removed) await after.meta?.();
       return r;
     },
+    ...(db.mergeSyncedBin && { applyBin: async (bin: BinEntry[], now: number) => { await db.mergeSyncedBin!(bin, now); await after.bin?.(); } }),
   };
 }
 
@@ -63,7 +68,7 @@ export async function syncCloud({ F, db }: Cloud, uid: string, input: SyncInput,
   const indexRef = F.doc(db, `users/${uid}/meta/index`);
   const indexDoc = (await F.getDoc(indexRef)).data();
   const index = (indexDoc?.months ?? {}) as Record<string, number>;
-  const local = splitByMonth(input.sets, input.body, input.tombstones, input.tombAt);
+  const local = splitByMonth(input.sets, input.body, input.tombstones, input.tombAt, input.bin);
   const seen: Seen = { ...input.seen };
   const out = { pulled: 0, pushed: 0, removed: 0, replaced: 0, replacedSets: 0, skipped: 0 };
   const todo = new Set([...monthsToSync(local, index, input.seen), ...Object.keys(index).filter((m) => !input.seen[m]?.kept)]);
@@ -88,6 +93,8 @@ export async function syncCloud({ F, db }: Cloud, uid: string, input: SyncInput,
     const { taken, replaced, skipped } = await apply.applyMonth(here, merged, now).catch((e: unknown) => {
       throw new Error(`Saving the synced log on this phone failed: ${e instanceof Error ? e.message : String(e)}`);
     });
+    // Another phone's deleted sets of the month, to restore here too (domain/bin); never a reason to fail the sync.
+    if (merged.doc.bin?.length && apply.applyBin) await apply.applyBin(merged.doc.bin, now).catch((e: unknown) => console.warn('Deleted sets not kept:', e));
     const tombstones = new Set([...here.tombstones, ...taken.deleteIds]);
     seen[m] = { hash: monthHash({ sets: merged.doc.sets, body: merged.doc.body, tombstones }), at, kept: true };
     out.pulled += taken.importSets.length;

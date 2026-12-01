@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BIN_DAYS } from '../domain/bin';
 
 /** How far the card slides to show Remove. */
 const OPEN = 96;
@@ -37,6 +38,7 @@ export function SwipeRemove({ onRemove, confirm, children }: { onRemove: () => v
     {asking && confirm && (
       <div ref={ask} className="confirm-delete swipe-confirm" role="group" aria-label={confirm}>
         <p className="swipe-confirm-q">{confirm}</p>
+        <p className="muted small swipe-confirm-why">Kept {BIN_DAYS} days in More › Deleted sets, to restore.</p>
         <div className="form-actions">
           <button type="button" onClick={() => setAsking(false)}>Cancel</button>
           <button type="button" className="danger" onClick={() => { setAsking(false); onRemove(); }}>Delete</button>

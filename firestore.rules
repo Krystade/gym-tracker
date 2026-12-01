@@ -265,10 +265,12 @@ service cloud.firestore {
       allow delete: if me(uid) || owner();
     }
 
+    // `bin`: the month's deleted sets, kept whole for 30 days to restore (domain/bin), at most 500 a month by the app.
     function monthOk(d) {
-      return d.keys().hasOnly(['sets', 'body', 'deleted', 'updatedAt', 'prs'])
+      return d.keys().hasOnly(['sets', 'body', 'deleted', 'updatedAt', 'prs', 'bin'])
         && d.sets is list && d.sets.size() <= 5000 && d.body is list && d.body.size() <= 100
-        && d.deleted is map && d.deleted.size() <= 20000 && (!('prs' in d) || (d.prs is list && d.prs.size() <= 5000));
+        && d.deleted is map && d.deleted.size() <= 20000 && (!('prs' in d) || (d.prs is list && d.prs.size() <= 5000))
+        && (!('bin' in d) || (d.bin is list && d.bin.size() <= 1000));
     }
     function metaOk(d, x) {
       return (d == 'index' && x.keys().hasOnly(['months', 'meta']) && x.get('months', {}).size() <= 2400)

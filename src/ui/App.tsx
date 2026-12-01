@@ -324,7 +324,7 @@ function PersonScreens({ person, people, gyms, nav }: { person: Person; people: 
           : photosOpen ? <PhotosScreen photos={photos} backup={backup} body={body} entries={store.entries} today={date} shootFirst={shootFirst} backLabel={back} onBack={() => setPhotosOpen(false)} />
           : programOpen ? <ProgramScreen programs={programs} profile={profile} entries={store.entries} body={body.days} gyms={gyms} uid={uid} backLabel={back} keptRest={(ex) => settings.get(ex).rest} onBack={() => setProgramOpen(false)}
             onOpenPriorities={top(() => { setProgramOpen(false); setPrioOpen(true); })} />
-          : sub ? <MoreSubScreen at={sub} store={store} profile={profile} rawProfile={rawProfile} body={body} backup={backup} cloud={cloud} people={people} person={person} today={date}
+          : sub ? <MoreSubScreen at={sub} store={store} programs={programs} profile={profile} rawProfile={rawProfile} body={body} backup={backup} cloud={cloud} people={people} person={person} today={date}
             onBack={top(() => setMoreAt(null))} onOpen={toMore} onOpenPaste={top(() => setPasteOpen(true))} onOpenFriends={top(() => { setMoreAt(null); setTab('friends'); })} />
           : exercise ? <ExerciseScreen name={exercise} store={store} settings={settings} gyms={gyms} programs={programs} date={day} bodyDays={body.days} profile={profile.profile} onBack={() => setExercise(null)}
             onRenamed={(to) => { renameToday(person.id, day, exercise, to); setExercise(to); window.scrollTo(0, 0); }}
