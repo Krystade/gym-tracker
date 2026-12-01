@@ -57,10 +57,14 @@ async function logSet(page: Page, card: Locator, at: string, weight?: string) {
   await card.getByRole('button', { name: /^Add set/ }).click();
 }
 
-/** The card the switch brought up: focused, its top at the top of the screen, its Add set in view above the timer's bar. */
+/**
+ * The card the switch brought up: focused, its top at the top of the screen once its glide is done (e2e/switch-scroll times
+ * it), its Add set in view above the timer's bar.
+ */
 async function cameUp(page: Page, card: Locator) {
   await expect(card.locator('.card-head .link')).toBeFocused();
-  expect((await card.boundingBox())!.y).toBeLessThan(TOP + 140);
+  await expect.poll(async () => (await card.boundingBox())!.y).toBeLessThan(TOP + 140);
+  await expect.poll(async () => { const a = (await card.getByRole('button', { name: /^Add set/ }).boundingBox())!; return a.y + a.height <= (await page.locator('.rest-timer').boundingBox())!.y && a.y >= TOP; }).toBe(true);
   const add = (await card.getByRole('button', { name: /^Add set/ }).boundingBox())!;
   expect(add.y).toBeGreaterThanOrEqual(TOP);
   expect(add.y + add.height).toBeLessThanOrEqual((await page.locator('.rest-timer').boundingBox())!.y);

@@ -125,6 +125,8 @@ test('after a set on one lift of the pair, the partner’s form comes up outline
   await expect(row).toHaveClass(/partner-ready/);
   await expect(row.getByRole('textbox', { name: 'Weight' })).toHaveValue('130');
   await expect(row.getByRole('textbox', { name: 'Reps' })).toHaveValue('10');
+  // Once its glide is done (e2e/switch-scroll times it): its top just under the notch.
+  await expect.poll(async () => Math.round((await row.boundingBox())!.y)).toBe(TOP + 8);
   const add = (await row.getByRole('button', { name: /^Add set/ }).boundingBox())!;
   const bar = (await page.locator('.rest-timer').boundingBox())!;
   expect(add.y).toBeGreaterThanOrEqual(TOP);
@@ -145,41 +147,90 @@ const workOf = (page: Page, id: string) => page.evaluate(async (id) => {
   return s ? s.workS ?? null : undefined;
 }, id);
 
-test('the set’s own time: opening the card or a tap on its reps starts it, Start too; Add set keeps start to save on the set', async ({ page }) => {
-  await seeded(page);
+/** A lift's card from Add exercise (the picker takes Today's place, so every card goes and comes back). */
+async function addCard(page: Page, name: string) {
   await page.getByRole('button', { name: 'Add exercise' }).click();
-  await page.getByRole('searchbox', { name: 'Search exercises' }).fill(CHEST);
-  await page.getByRole('button', { name: new RegExp(`^${CHEST}`) }).first().click();
-  const card = page.locator(`[data-card="${CHEST.toLowerCase()}"]`);
-  // Opening the card started it; a tap on its time starts it again from now. 34 s later, the set is saved with 34 s.
-  const running = card.locator('.set-start.on');
-  await expect(running).toBeVisible();
-  await page.clock.runFor(5_000);
-  await running.click();
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill(name);
+  await page.locator('.picker-list').getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+  return page.locator(`[data-card="${name.toLowerCase()}"]`);
+}
+
+// Owner, 2026-11-30: the set's clock starts only from Start (not the card opening, not a tap on the reps); a tap on it calls it
+// off; one clock in the whole app, a hold's stopwatch included, and starting one puts any other back to its Start.
+test('the set’s own time: only Start starts it, a tap on it calls it off; Add set keeps start to save on the set', async ({ page }) => {
+  await seeded(page);
+  const card = await addCard(page, CHEST);
+  // Held still, so a click slowed by load can't read a second late (e2e/timed); only the time run here passes.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  const start = card.getByRole('button', { name: 'Start', exact: true }), running = card.locator('.set-start.on');
+  const sets = card.getByRole('list', { name: `Sets for ${CHEST}` }).getByRole('listitem');
+  // Opening the card starts nothing, nor do taps on its reps (the field and its ±).
+  await expect(start).toBeVisible();
+  await card.getByRole('textbox', { name: 'Reps' }).click();
+  await card.getByRole('button', { name: 'Reps up' }).click();
+  await page.clock.runFor(3_000);
+  await expect(running).toHaveCount(0);
+  await expect(start).toBeVisible();
+  // Start, 34 s, Add set: the set holds 34 s.
+  await start.click();
   await expect(running).toHaveText('0:00');
   await page.clock.runFor(34_000);
-  await expect(card.locator('.set-start.on')).toHaveText('0:34');
+  await expect(running).toHaveText('0:34');
   await fits(page, '.set-start');
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/set-timer-running.png` });
   await card.getByRole('button', { name: /^Add set/ }).click();
-  await expect(card.getByRole('list', { name: `Sets for ${CHEST}` }).getByRole('listitem')).toHaveCount(1);
+  await expect(sets).toHaveCount(1);
   expect(await workOf(page, `app|2026-11-22|${CHEST.toLowerCase()}|1`)).toBe(34);
-  // Back to Start for the next set; a set saved without a start keeps no time.
-  await expect(card.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  // Back to Start; a tap on the running clock calls it off, and the set saved after keeps no time.
+  await expect(start).toBeVisible();
+  await start.click();
+  await page.clock.runFor(10_000);
+  await expect(running).toHaveText('0:10');
+  await running.click();
+  await expect(running).toHaveCount(0);
+  await expect(start).toBeVisible();
+  await page.clock.runFor(5_000);
+  await expect(running).toHaveCount(0);
   await card.getByRole('button', { name: /^Add set/ }).click();
-  await expect(card.getByRole('list', { name: `Sets for ${CHEST}` }).getByRole('listitem')).toHaveCount(2);
+  await expect(sets).toHaveCount(2);
   expect(await workOf(page, `app|2026-11-22|${CHEST.toLowerCase()}|2`)).toBeNull();
-  // A tap on the reps starts the next one (its ± too); a second tap doesn't move the start. 41 s.
-  await card.getByRole('textbox', { name: 'Reps' }).click();
-  await expect(running).toHaveText('0:00');
-  await page.clock.runFor(20_000);
-  await card.getByRole('button', { name: 'Reps up' }).click();
-  await page.clock.runFor(21_000);
-  await expect(running).toHaveText('0:41');
-  await card.getByRole('button', { name: /^Add set/ }).click();
-  // The plan's third set folds the card; the set itself holds the time.
-  await expect.poll(() => workOf(page, `app|2026-11-22|${CHEST.toLowerCase()}|3`)).toBe(41);
+});
+
+test('one set clock in the app: another card’s Start, or a hold’s, puts the running one back to its Start, untimed', async ({ page }) => {
+  await seeded(page);
+  const chest = await addCard(page, CHEST);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await chest.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.clock.runFor(8_000);
+  // It keeps running while the picker takes Today's place and the card comes back.
+  const push = await addCard(page, PUSH);
+  await expect(chest.locator('.set-start.on')).toHaveText('0:08');
+  await expect(push.locator('.set-start.on')).toHaveCount(0);
+  // The pushdown's Start: the chest press's clock goes back to Start; its set then keeps no time.
+  await push.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(push.locator('.set-start.on')).toHaveText('0:00');
+  await expect(chest.locator('.set-start.on')).toHaveCount(0);
+  await expect(chest.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  await expect(page.locator('.set-start.on')).toHaveCount(1);
+  await page.screenshot({ path: `${SHOTS}/set-timer-one.png` });
+  await chest.getByRole('button', { name: /^Add set/ }).click();
+  await expect(chest.getByRole('list', { name: `Sets for ${CHEST}` }).getByRole('listitem')).toHaveCount(1);
+  expect(await workOf(page, `app|2026-11-22|${CHEST.toLowerCase()}|1`)).toBeNull();
+  await expect(push.locator('.set-start.on')).toBeVisible(); // a save elsewhere leaves it running
+  // A hold's stopwatch is the same clock: its Start stops the pushdown's, and the pushdown's Start stops it, the seconds kept.
+  const plank = await addCard(page, 'Plank');
+  await plank.getByRole('button', { name: 'Start hold' }).click();
+  await expect(plank.getByRole('button', { name: /^Stop/ })).toBeVisible();
+  await expect(push.locator('.set-start.on')).toHaveCount(0);
+  await page.clock.runFor(12_400);
+  await expect(plank.getByRole('textbox', { name: 'Seconds' })).toHaveValue('12');
+  await push.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(plank.getByRole('button', { name: 'Start hold' })).toBeVisible();
+  await expect(plank.getByRole('button', { name: 'Add set' })).toBeEnabled();
+  await page.clock.runFor(3_000);
+  await expect(plank.getByRole('textbox', { name: 'Seconds' })).toHaveValue('12');
+  await expect(push.locator('.set-start.on')).toHaveText('0:03');
 });
 
 test('Ready’s number and verdict only when a muscle is short of fresh; the check-in stays either way', async ({ page }) => {

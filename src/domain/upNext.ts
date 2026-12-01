@@ -20,14 +20,25 @@ export const NEXT = 'Next: ';
  */
 export function upNext(o: { exercise: string; entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined;
   left: readonly string[]; round?: readonly string[]; on?: string }): string {
-  // A test single isn't one of the plan's sets (owner, 2026-10-23).
-  const done = (lift: string) => o.entries.filter((e) => e.date === o.date && sameExercise(e.exercise, lift) && isTraining(e)).length;
-  const more = (lift: string) => { const p = o.planned(lift); return p == null || p <= 0 || done(lift) < p; };
-  const again = o.round?.find(more) ?? (more(o.exercise) ? o.exercise : undefined);
+  const { done, more } = counts(o);
+  const again = roundStart(o) ?? (more(o.exercise) ? o.exercise : undefined);
   if (again) return setNext(again, done(again) + 1);
   if (o.on && !sameExercise(o.on, o.exercise) && more(o.on)) return setNext(o.on, done(o.on) + 1);
   const next = o.left.find((l) => !sameExercise(l, o.exercise) && !o.round?.some((r) => sameExercise(r, l)) && more(l));
   return next ? `${NEXT}${next}` : PLAN_DONE;
+}
+
+type Day = { entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined };
+function counts(o: Day) {
+  // A test single isn't one of the plan's sets (owner, 2026-10-23).
+  const done = (lift: string) => o.entries.filter((e) => e.date === o.date && sameExercise(e.exercise, lift) && isTraining(e)).length;
+  const more = (lift: string) => { const p = o.planned(lift); return p == null || p <= 0 || done(lift) < p; };
+  return { done, more };
+}
+
+/** After a set that ended a superset's round (`round`: its lifts in order), the lift that starts the next: its first with sets left. */
+export function roundStart(o: Day & { round?: readonly string[] }): string | undefined {
+  return o.round?.find(counts(o).more);
 }
 
 /**

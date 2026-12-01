@@ -76,6 +76,7 @@ import { kneePlan } from '../domain/learn/rest';
 import { warmupCount } from '../domain/suggest';
 import { usualMinutes } from '../domain/timing';
 import { onLift } from '../domain/upNext';
+import { glideTo, holdScrolls, releaseScrolls, switchScrolling } from './switchScroll';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 /** The same array while it holds the same sets (a set logged today makes a new log with the same days before it). */
@@ -217,7 +218,8 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   // A new card lands at the bottom, off-screen: bring it up. The plan stays as it was; it's the list of what's next.
   // A folded (finished) card the plan sends you to opens. Each request is used once, by the render that shows its card,
   // and stays in state after: clearing it would take Today through another render for nothing.
-  const [go, setGo] = useState<{ to: string; open: boolean } | null>(null);
+  // `quiet`: open it without the jump (a superset's switch brings it up itself).
+  const [go, setGo] = useState<{ to: string; open: boolean; quiet?: boolean } | null>(null);
   const used = useRef<typeof go>(null);
   const openReq = go !== used.current && go?.open ? go : null;
   // When he last tapped each card, or the plan sent him to it: with the sets' own times, which lift he's on (domain/upNext onLift).
@@ -227,7 +229,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   useEffect(() => {
     if (!go || go === used.current || picking || swapFor) return;
     used.current = go;
-    document.querySelector(`[data-card="${CSS.escape(go.to.toLowerCase())}"]`)?.scrollIntoView({ block: 'start' });
+    if (!go.quiet) document.querySelector(`[data-card="${CSS.escape(go.to.toLowerCase())}"]`)?.scrollIntoView({ block: 'start' });
   }, [go, picking, swapFor]);
   // The weight the card will suggest, worked out the same way, so the row tells you what to load before you open it.
   const loadFor = (ex: string, sets: number): number | null => {
@@ -323,17 +325,17 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   // After a set with another lift to go in the round, that lift's card comes up, ready for its set. A new request each time,
   // so the same lift comes up again; not cleared after, which would render Today again.
   // `partner`: a superset's switch (not the rest banner's tap): the partner's card is outlined until a set lands on it.
+  // Every switch in a superset, a round's end too (owner, 2026-11-30): a smooth glide to the card's top just under the notch,
+  // its Add set clear of the timer's bar and the tab bar, re-aimed as the page settles (switchScroll). The card opens if it was
+  // folded by hand, so its form is there.
   const [switchTo, setSwitchTo] = useState<{ to: string; partner?: number } | null>(null);
+  const bringUp = (to: string, partner?: number) => { holdScrolls(); addCard(to); setGo({ to, open: true, quiet: true }); setSwitchTo({ to, partner }); };
   useEffect(() => {
     if (!switchTo) return;
     const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(switchTo.to.toLowerCase())}"]`);
-    if (!card) return;
-    card.scrollIntoView({ block: 'start' });
+    if (!card) { releaseScrolls(); return; }
     card.querySelector<HTMLElement>('.card-head .link')?.focus({ preventScroll: true });
-    // Its form stays clear of the timer's bar and the tab bar (a tall card's form can start below them): its Add set on screen.
-    const form = card.querySelector<HTMLElement>('.set-form'), bar = document.querySelector('.rest-timer'), tabs = document.querySelector('nav.tabs');
-    const floor = Math.min(innerHeight, bar?.getBoundingClientRect().top ?? Infinity, tabs?.getBoundingClientRect().top ?? Infinity);
-    if (form && form.getBoundingClientRect().bottom > floor) form.scrollIntoView({ block: 'nearest' });
+    return glideTo(card, { watch: inner.current, room: (px) => { const o = outer.current; if (o) { floor.current = o.offsetHeight + px; o.style.minHeight = `${floor.current}px`; } } });
   }, [switchTo]);
   // The rest banner tapped (on any screen): that lift's card comes up the same way, opened (and added, should it be the plan's
   // next lift without a card yet). Taken once. A picker in the cards' place (Add exercise, Swap) goes first (owner, 2026-11-23);
@@ -343,23 +345,25 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
     if (!ask) return;
     takeLiftAsk();
     setPicking(false); setSwapFor(null);
-    goTo(ask.lift);
-    setSwitchTo({ to: ask.lift });
+    touch(ask.lift);
+    bringUp(ask.lift);
   }, [ask]);
 
   // A card folding shrinks the page; near the bottom the browser then clamps the scroll and the page jumps. The screen
   // keeps the tallest height it has had, letting the extra go once it is below the viewport, where losing it moves nothing.
-  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
+  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), floor = useRef(0);
   const shown = !picking && !(swapFor && plan);
   useLayoutEffect(() => {
     const o = outer.current, i = inner.current;
     if (!o || !i) return;
-    let floor = 0;
-    const ro = new ResizeObserver(() => { if (i.offsetHeight > floor) { floor = i.offsetHeight; o.style.minHeight = `${floor}px`; } });
+    floor.current = 0;
+    const ro = new ResizeObserver(() => { if (i.offsetHeight > floor.current) { floor.current = i.offsetHeight; o.style.minHeight = `${floor.current}px`; } });
     ro.observe(i);
+    // Not while a switch glides down to a card: the room it made below is still below the screen until it lands.
     const onScroll = () => {
-      const f = Math.max(i.offsetHeight, Math.min(floor, innerHeight - o.getBoundingClientRect().top));
-      if (f < floor) { floor = f; o.style.minHeight = `${floor}px`; }
+      if (switchScrolling()) return;
+      const f = Math.max(i.offsetHeight, Math.min(floor.current, innerHeight - o.getBoundingClientRect().top));
+      if (f < floor.current) { floor.current = f; o.style.minHeight = `${floor.current}px`; }
     };
     addEventListener('scroll', onScroll, { passive: true });
     return () => { ro.disconnect(); removeEventListener('scroll', onScroll); };
@@ -534,7 +538,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
         swappedFrom={plan ? Object.entries(plan.swaps).find(([, to]) => sameExercise(to, n))?.[0] : undefined}
         openReq={openReq && sameExercise(openReq.to, n) ? openReq : null}
         supersetWith={groupOf(n)?.lifts.filter((x) => !sameExercise(x, n))} onNotSuperset={() => { const g = groupOf(n); if (g) dismiss(g); }}
-        switchAfter={switchAfter} roundAfter={roundAfter} plannedOf={(ex) => plannedSets(programs.program, plan, ex)} onSwitch={(to) => { addCard(to); setSwitchTo({ to, partner: Date.now() }); }}
+        switchAfter={switchAfter} roundAfter={roundAfter} plannedOf={(ex) => plannedSets(programs.program, plan, ex)} onSwitch={(to) => bringUp(to, Date.now())}
         partnerReady={!!switchTo?.partner && sameExercise(switchTo.to, n) && !store.entries.some((e) => e.date === date && sameExercise(e.exercise, n) && doneAt(e) >= switchTo.partner!)} aside={asideFor(n)} restDelta={restDelta} light={!!light}
         completesPlan={completesPlan} onPlanDone={onPlanDone} onTouch={() => touch(n)}
         onLiftAfter={(after) => onLift({ exercise: n, entries: after, date, planned: (ex) => plannedSets(programs.program, plan, ex), lifts: cards, touched: (l) => touched.current.get(l.toLowerCase()) })} /></SwipeRemove>)}

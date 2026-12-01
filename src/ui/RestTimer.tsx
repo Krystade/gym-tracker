@@ -5,6 +5,7 @@ import { restAlertState, restPush, subscribeRestAlert } from '../push/client';
 import { PUSH_ON } from '../push/config';
 import { Icon } from './icons';
 import { NEXT, PLAN_DONE } from '../domain/upNext';
+import { switchScrolling } from './switchScroll';
 
 // One rest at a time, kept outside the screens so leaving Today and coming back doesn't lose it. `card`: the lift's card.
 // `label`: what the lock-screen alert says ("Bench Press · set 4 next"), where push notifications are on.
@@ -187,9 +188,9 @@ export function RestTimer() {
     else root.style.removeProperty('--rest-h');
   }, [gone, finishing, row, alert]);
   useLayoutEffect(() => () => { document.documentElement.style.removeProperty('--rest-h'); }, []);
-  // A new rest: the form just used stays clear of the bar.
+  // A new rest: the form just used stays clear of the bar. Not when a superset's switch is taking the screen to the next card.
   useEffect(() => {
-    if (!r) return;
+    if (!r || switchScrolling()) return;
     const form = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(r.card)}"] .set-form`);
     const top = bar.current?.getBoundingClientRect().top;
     if (form && top != null && form.getBoundingClientRect().bottom > top) form.scrollIntoView({ block: 'nearest' });

@@ -15,6 +15,7 @@ import { Input } from './Field';
 import { bodyShare } from '../domain/learn/bodyweight';
 import { fmtWeight } from '../domain/format';
 import { fmtClock } from '../domain/cardio';
+import { startClock, stopClock, useClock } from '../state/setClock';
 
 export interface SetFormValue { weight: number; reps: number | null; rir?: number; flags: Flag[]; note?: string; painRegion?: Region; painSeverity?: Severity; at?: string | null; tags?: string[];
   /** The set's own time, start to save (SetEntry.workS): only when its start was seen (setTimer). */
@@ -30,13 +31,13 @@ interface Draft { weight: string; reps: string; rir?: number; flags: Flag[]; not
  * `when`: the set may have been done earlier — `always` shows the time field (a past day), otherwise "Did this earlier?" opens it.
  * `suggest` is asked when the field opens, so it reflects the clock then. An empty field means unknown.
  */
-export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, onCancel, keepDraft = false, when, day, hold: holdLift, heaviest = 0, tagPrefs, onTagPrefs, nextReps, weightStep = 5, plates = PLATE_SIZES, setTimer, startSignal = 0 }: {
+export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, onCancel, keepDraft = false, when, day, hold: holdLift, heaviest = 0, tagPrefs, onTagPrefs, nextReps, weightStep = 5, plates = PLATE_SIZES, setTimer }: {
   /**
-   * Times the set itself (owner, 2026-11-22): a set starts when its reps are tapped, Start is tapped, or its card opens
-   * (`startSignal`: when it opened, epoch ms; a form mounting within 2 s of it starts from then); its save records start to save
-   * (workS). Only on a live lift set (not a hold, not a late one).
+   * Times the set itself (owner, 2026-11-22): its save records start to save (workS). Only on a live lift set (not a hold, not a
+   * late one). Only a tap on Start starts it (owner, 2026-11-30: not the card opening, nor a tap on the reps); a tap on the
+   * running clock calls it off.
    */
-  setTimer?: boolean; startSignal?: number;
+  setTimer?: boolean;
   /** The plate sizes at this gym, for the per-side line. */
   plates?: readonly number[];
   /** An empty weight (null) is for a lift with nothing to suggest from. */
@@ -132,25 +133,26 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
   useEffect(() => { if (pain) painBox.current?.scrollIntoView({ block: 'nearest' }); }, [pain]);
   // A hold's stopwatch (round 32): Start counts up from the tap, filling the seconds as it goes; Stop leaves them there to log.
   // Read off the clock, not counted in ticks, so a screen that sleeps mid-hold still counts the whole hold.
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const timing = startedAt != null;
+  // The hold's stopwatch and the set's own timer are the app's one set clock (state/setClock): starting either anywhere stops
+  // any other, which goes back to its Start, untimed (a hold keeps the seconds it had got to). The new-set form's clock is its
+  // lift's on that day, so it outlives the card folding or a trip to the lift's page; an edit's is its own.
+  const clockKey = keepDraft ? `${owner.profile}|${draftKey}` : formId;
+  const startedAt = useClock(clockKey);
+  const timing = hold && startedAt != null;
   const held = (from: number) => Math.max(0, Math.floor((Date.now() - from) / 1000));
   useEffect(() => {
-    if (startedAt == null) return;
+    if (!timing) return;
     const t = setInterval(() => setReps(String(held(startedAt))), 250);
     return () => clearInterval(t);
-  }, [startedAt]);
-  // The set's own timer (setTimer): when it started. Its running time ticks in SetClock alone, so the form doesn't re-render.
+  }, [timing, startedAt]);
+  // The set's own timer (setTimer): when it started, only from a tap on Start (owner, 2026-11-30). Its running time ticks in
+  // SetClock alone, so the form doesn't re-render.
   const timesSet = !!setTimer && !hold;
-  const [setFrom, setSetFrom] = useState<number | null>(() => (timesSet && startSignal > 0 && Date.now() - startSignal < 2000 ? startSignal : null));
-  /** Starts the set, unless it's already started: a second tap on reps doesn't move the start. */
-  const beginSet = () => { if (timesSet) setSetFrom((f) => f ?? Date.now()); };
-  const seenSignal = useRef(startSignal);
-  useEffect(() => { if (startSignal !== seenSignal.current) { seenSignal.current = startSignal; if (timesSet) setSetFrom((f) => f ?? startSignal); } });
+  const setFrom = timesSet ? startedAt : null;
   const startStop = () => {
     dirty.current = true;
-    if (startedAt == null) { setReps('0'); setStartedAt(Date.now()); return; }
-    setReps(String(held(startedAt))); setStartedAt(null);
+    if (!timing) { setReps('0'); startClock(clockKey); return; }
+    setReps(String(held(startedAt))); stopClock(clockKey);
   };
 
   async function submit() {
@@ -175,7 +177,7 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
       if (ok && keepDraft && fresh) { clearDraft(owner.profile, draftKey); dirty.current = false; }
       // A warm-up or a test doesn't move the next set: back to what the card suggested before it (the next set, else the target).
       if (ok && keepDraft && fresh && (flags.includes('warmup') || flags.includes('test'))) { setWeight(initial.weight == null ? '' : String(initial.weight)); setReps(initial.reps == null ? '' : String(initial.reps)); }
-      if (ok) setSetFrom(null);
+      if (ok && timesSet) stopClock(clockKey);
       if (ok) { setLoud(false); setAsked(null); setNote(''); setFlags((f) => f.filter((x) => x === 'double_pulley')); setTags([]); setEditTags(false); setRir(undefined); setRegion(likelyRegion(exercise)); setSeverity(1); setMoreOpen(false); }
     } finally { busy.current = false; }
   }
@@ -191,8 +193,7 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
     <form className="set-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <div className="steppers">
         <Stepper label="Weight" value={weight} onChange={(v) => { setLoud(true); touch(setWeight)(v); }} step={weightStep} mode="decimal" min={body ? -Infinity : 0} />
-        {/* A tap on the reps (the field or its ±) starts the set's own timer. */}
-        <div className="reps-stepper" onPointerDownCapture={beginSet} onFocusCapture={beginSet}><Stepper label={unit} value={reps} onChange={touch(setReps)} step={hold ? 5 : 1} mode="numeric" /></div>
+        <div className="reps-stepper"><Stepper label={unit} value={reps} onChange={touch(setReps)} step={hold ? 5 : 1} mode="numeric" /></div>
       </div>
       {!problem && fmtPerSide(w, exercise, plates) && <p className="small muted plates" aria-label="Per side">{fmtPerSide(w, exercise, plates)}</p>}
       {!problem && body && w !== 0 && <p className="small muted plates" aria-label="Load">{w < 0 ? `BW − ${fmtWeight(-w)} lb: help` : `BW + ${fmtWeight(w)} lb`}</p>}
@@ -213,8 +214,8 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
       <div className="form-actions">
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
         {timesSet && (setFrom == null
-          ? <button type="button" className="set-start" onClick={beginSet}><Icon name="timer" size={18} sw={2} />Start</button>
-          : <SetClock from={setFrom} onRestart={() => setSetFrom(Date.now())} />)}
+          ? <button type="button" className="set-start" onClick={() => startClock(clockKey)}><Icon name="timer" size={18} sw={2} />Start</button>
+          : <SetClock from={setFrom} onCancel={() => stopClock(clockKey)} />)}
         <button type="submit" className="primary" disabled={!valid || timing}>{submitLabel}</button>
       </div>
       <button type="button" className="chip more" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>{moreOpen || !moreHint ? 'Details' : `Details · ${moreHint}`}<Icon name="chev-down" size={18} sw={2} className="chev" /></button>
@@ -252,13 +253,13 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
   );
 }
 
-/** The set's running time on its Start button, re-rendering itself each second (not the form around it). */
-function SetClock({ from, onRestart }: { from: number; onRestart: () => void }) {
+/** The set's running time on its Start button, re-rendering itself each second (not the form around it). A tap calls it off. */
+function SetClock({ from, onCancel }: { from: number; onCancel: () => void }) {
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [from]);
   const t = fmtClock(Math.floor((Date.now() - from) / 1000));
   return (
-    <button type="button" className="set-start on" aria-label={`Set started ${t} ago: tap to start again`} onClick={onRestart}>
+    <button type="button" className="set-start on" aria-label={`Set started ${t} ago: tap to cancel`} onClick={onCancel}>
       <Icon name="timer" size={18} sw={2} /><b>{t}</b>
     </button>
   );

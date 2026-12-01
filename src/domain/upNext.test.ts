@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SetEntry } from './types';
-import { onLift, PLAN_DONE, upNext } from './upNext';
+import { onLift, PLAN_DONE, roundStart, upNext } from './upNext';
 
 // What the rest bar and the lock-screen alert say comes after a set. Owner, 2026-10-20: the last of 4 planned Cable Pushdown
 // sets said "set 5 next".
@@ -72,6 +72,17 @@ describe('upNext', () => {
     expect(upNext({ exercise: 'Cable Pushdown', entries: three, date: D, planned, left, round })).toBe('Cable Pushdown · set 4 next');
     const all = [...three, set('Cable Pushdown')];
     expect(upNext({ exercise: 'Cable Pushdown', entries: all, date: D, planned, left, round })).toBe('Next: Face Pull');
+  });
+
+  // Owner, 2026-11-30: a round's end brings up the card that starts the next round (B→A, a three-lift group's C→A).
+  it('roundStart: the lift the next round starts on, past one that is done, none once all are', () => {
+    const planned = plan({ 'Cable Curl': 3, 'Cable Pushdown': 3, 'Face Pull': 3 }), round = ['Cable Curl', 'Cable Pushdown', 'Face Pull'];
+    const one = [set('Cable Curl'), set('Cable Pushdown'), set('Face Pull')];
+    expect(roundStart({ entries: one, date: D, planned, round })).toBe('Cable Curl');
+    const curlsDone = [...sets('Cable Curl', 3), ...sets('Cable Pushdown', 2), ...sets('Face Pull', 2)];
+    expect(roundStart({ entries: curlsDone, date: D, planned, round })).toBe('Cable Pushdown');
+    expect(roundStart({ entries: [...sets('Cable Curl', 3), ...sets('Cable Pushdown', 3), ...sets('Face Pull', 3)], date: D, planned, round })).toBeUndefined();
+    expect(roundStart({ entries: one, date: D, planned })).toBeUndefined();
   });
 });
 

@@ -17,7 +17,7 @@ import { fmtLoad, fmtRamp } from './SuggestionCard';
 import { hhmm, paces, restFor, shorterRest, suggestTime, type RestPart } from '../domain/timing';
 import { kneeAfter } from '../domain/learn/rest';
 import { andList } from '../domain/superset';
-import { upNext } from '../domain/upNext';
+import { roundStart, upNext } from '../domain/upNext';
 import { startRest } from './RestTimer';
 import { localDate } from '../domain/ids';
 import { addDays } from '../domain/analytics';
@@ -36,6 +36,7 @@ import { testDue, testWhy } from '../domain/estimators';
 import { clearDraft } from '../state/drafts';
 import { activeProfileDb } from '../db/db';
 import { setPoints } from '../domain/buddies/points';
+import { switchScrolling } from './switchScroll';
 
 const TARGET_LEAD: Partial<Record<string, string>> = { increase: 'Go up: ', test: 'From your test: ', carry: 'Estimate: ', hold: 'Hold: ', ease: 'Lighter: ', light: 'Light week: ' };
 /** A target as its card's line says it: kind, each set's reps or sets × reps, and the load ("Go up: 3 × 8+ · 140 lb"). */
@@ -213,9 +214,11 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
     if (at === undefined && date === realToday) {
       // What the rest leads to: this lift's next set while its plan has one, else the plan's next lift (domain/upNext).
       const after = [...store.entries.filter((x) => x.id !== e.id), e];
-      const label = upNext({ exercise, entries: after, date, left, round: roundAfter?.(after, e.id), on: onLiftAfter?.(after),
-        planned: plannedOf ?? ((x) => (sameExercise(x, exercise) ? plannedSets : null)) });
+      const round = roundAfter?.(after, e.id), planned = plannedOf ?? ((x: string) => (sameExercise(x, exercise) ? plannedSets : null));
+      const label = upNext({ exercise, entries: after, date, left, round, on: onLiftAfter?.(after), planned });
       const switchTo = switchAfter?.(after, e.id);
+      // A set that ended a superset's round: the lift that starts the next one comes up (owner, 2026-11-30: B→A, C→A too).
+      const roundTo = !switchTo && round ? roundStart({ entries: after, date, planned, round }) : undefined;
       // The rest for this set: the lift's base (his setting, his knee once his sets show it, else research) and its effort
       // (domain/timing restFor). The knee reads the log as it was before this set (the core as of the days before is cached
       // for that array) and the day's sets so far with this one.
@@ -230,7 +233,10 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
         if (switchTo) {
           startRest(switchTo.seconds, switchTo.to.toLowerCase(), `Switch to ${switchTo.to}`, { seconds: full.seconds, card: exercise.toLowerCase(), label, why: full.parts }, keep, switchTo.parts, from);
           onSwitch?.(switchTo.to);
-        } else startRest(full.seconds, exercise.toLowerCase(), label, undefined, keep, full.parts, from);
+        } else {
+          startRest(full.seconds, exercise.toLowerCase(), label, undefined, keep, full.parts, from);
+          if (roundTo && !sameExercise(roundTo, exercise)) onSwitch?.(roundTo);
+        }
       };
       // The plan's last planned set (owner, 2026-10-20): no rest, and no switch inside a superset either; Finish or Keep going.
       if (completesPlan?.(after) && onPlanDone) { const t = Date.now(); onPlanDone(() => begin(t)); } else begin();
@@ -255,11 +261,8 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   const [usedReq, setUsedReq] = useState<object | null>(null);
   const folded = shut ?? complete;
   // Open: a finished card stays open; one not finished goes back to automatic, so its last set folds it.
-  // Opening the card (a tap on its folded line, or the plan sending you here) starts its set's own timer (SetForm setTimer).
-  // `opened`: when (epoch ms), so a form that mounts with the card's opening starts from it.
-  const [opened, setOpened] = useState(0);
-  const unfold = () => { setShut(complete ? false : null); setOpened(Date.now()); };
-  if (openReq && openReq !== usedReq) { setUsedReq(openReq); if (folded) unfold(); else setOpened(Date.now()); }
+  const unfold = () => setShut(complete ? false : null);
+  if (openReq && openReq !== usedReq) { setUsedReq(openReq); if (folded) unfold(); }
   // Finished while on screen: this card is where you are, so it offers what's left.
   const wasFolded = useRef(folded);
   const [justDone, setJustDone] = useState(false);
@@ -272,7 +275,8 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   useEffect(() => {
     const grew = today.length > count.current;
     count.current = today.length;
-    if (!grew || folded || editing) return;
+    // A superset's switch takes the screen to the next lift's card instead (switchScroll).
+    if (!grew || folded || editing || switchScrolling()) return;
     const b = box.current?.querySelector<HTMLElement>('.set-form button[type=submit]');
     const bar = document.querySelector('nav.tabs')?.getBoundingClientRect().top ?? innerHeight;
     if (b && b.getBoundingClientRect().bottom > bar) b.scrollIntoView({ block: 'nearest' });
@@ -407,7 +411,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
         </div>
       ) : (
         <SetForm key={testing ? 'test' : 'new'} exercise={exercise} plates={plates} hold={hold} initial={initial} submitLabel={who ? `Add set · ${who}` : 'Add set'} onSubmit={addSet} keepDraft day={date} heaviest={heaviest} weightStep={weightStep}
-          nextReps={(v) => nextAfter(v)?.reps} setTimer={date === realToday && !testing} startSignal={opened}
+          nextReps={(v) => nextAfter(v)?.reps} setTimer={date === realToday && !testing}
           tagPrefs={settings.tags} onTagPrefs={settings.saveTags}
           when={{ suggest: suggestWhen, always: date < realToday, max: date === localDate(new Date()) ? () => hhmm(new Date()) : undefined }} />
       )}

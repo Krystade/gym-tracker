@@ -691,8 +691,9 @@ button.today-rings:focus-visible { outline: 2px solid var(--accent); outline-off
 .ss-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 2px 0 4px; font-size: var(--fs-sm); color: var(--text-2); }
 .ss-note > span { flex: 1 1 100%; }
 .ss-note .mini { min-height: 44px; }
-/* A jump lands a card below the sticky profile bar. */
-[data-card], #priorities { scroll-margin-top: calc(var(--sat) + 72px); }
+/* A jump lands a card's top just under the notch (owner, 2026-11-30), and below the sticky profile bar only when it shows. */
+[data-card], #priorities { scroll-margin-top: calc(var(--sat) + 8px); }
+.screen:has(.profile-bar) :is([data-card], #priorities) { scroll-margin-top: calc(var(--sat) + 65px); }
 .plan-slots button:not(.plan-name) { padding: 0 4px; font-size: var(--fs-md); font-weight: 400; background: none; color: var(--text-2); }
 .prog-slots li { display: grid; grid-template-columns: 1fr 44px 28px 44px 56px; align-items: center; gap: 4px; }
 /* Remove sits a thumb-width away from the steppers: it deletes. */
