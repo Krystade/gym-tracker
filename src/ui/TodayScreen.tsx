@@ -13,7 +13,7 @@ import { SessionSummary } from './SessionSummary';
 import { Energy } from './Energy';
 import { CycleRow } from './Cycle';
 import { plannedMinutes, plannedSets, suggest } from '../domain/suggest';
-import { isWorking, nextTarget, settingsKey } from '../domain/progression';
+import { countsAsSet, isWorking, nextTarget, settingsKey } from '../domain/progression';
 import { activeProfileDb } from '../db/db';
 import { getDraft, saveDraft } from '../state/drafts';
 
@@ -188,8 +188,46 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
     if (r) void programs.savePlan(r);
   }, [programs.program, programs.plans, programs.savePlan, store.entries, date, today, suggested]);
   const addCard = (n: string) => setExtra((xs) => (xs.some((x) => sameExercise(x, n)) ? xs : [...xs, n]));
-  // Item 8 (owner): a lift off today, by its × or a swipe. Its sets today go with it; a planned lift is skipped for today, the
-  // program left as it is. Undo for 5 s puts back the sets, the card where it was, and the plan.
+  // The planned slot a lift on today's cards fills (swaps applied), if any.
+  const slotFor = (n: string) => (programs.program && plan
+    ? (plan.quick != null ? plan.slots ?? [] : (programs.program.days[plan.day] ?? programs.program.days[0]).slots).find((s) => sameExercise(plan.swaps[s.exercise] ?? s.exercise, n))
+    : undefined);
+  /** Today's plan skips the slot `n` fills (the program left as it is): the slot skipped, or null when there was none to skip. */
+  const skipFor = (n: string): string | null => {
+    const slot = slotFor(n);
+    const skipped = slot && plan && !plan.skips.includes(slot.exercise) ? slot.exercise : null;
+    if (skipped && plan) void programs.savePlan({ ...plan, skips: [...plan.skips, skipped] });
+    return skipped;
+  };
+  const unskip = (skipped: string | null) => { if (skipped && plan) void programs.savePlan({ ...plan, skips: plan.skips.filter((x) => x !== skipped) }); };
+  // A rest running for this lift's next set has nothing to lead to now.
+  const endRestFor = (n: string) => { if (date === today && currentRest()?.card === n.toLowerCase()) closeTimers(); };
+  // Owner, 2026-11-30 (a lift's sets were lost to its ×): the × on an open card is Done. Its card folds (the card does that) and
+  // its planned sets still to do are skipped for today, so the plan and Up Next go on past it; nothing is deleted. A card with
+  // nothing logged on it goes, as there is nothing to fold. Undo for 5 s takes the skip back and opens the card again.
+  const [finished, setFinished] = useState<{ name: string; skipped: string | null; left: number; at: number } | null>(null);
+  useLayoutEffect(() => { if (!finished) return; const t = setTimeout(() => setFinished(null), 5000); return () => clearTimeout(t); }, [finished]);
+  const doneCard = (n: string) => {
+    const done = store.entries.filter((e) => e.date === date && sameExercise(e.exercise, n) && countsAsSet(e)).length;
+    const planned = plannedSets(programs.program, plan, n);
+    const any = store.entries.some((e) => e.date === date && sameExercise(e.exercise, n));
+    const at = any ? -1 : extra.findIndex((x) => sameExercise(x, n));
+    if (!any) setExtra((xs) => xs.filter((x) => !sameExercise(x, n)));
+    endRestFor(n);
+    setRemoved(null);
+    setFinished({ name: n, skipped: skipFor(n), left: planned != null ? Math.max(0, planned - done) : 0, at });
+  };
+  const undoDone = () => {
+    const f = finished;
+    if (!f) return;
+    unskip(f.skipped);
+    if (f.at >= 0) setExtra((xs) => (xs.some((x) => sameExercise(x, f.name)) ? xs : [...xs.slice(0, f.at), f.name, ...xs.slice(f.at)]));
+    else setGo({ to: f.name, open: true });
+    setFinished(null);
+  };
+  // Item 8 (owner): deleting a lift off today is a swipe, and asks first (SwipeRemove, owner 2026-11-30). Its sets today go with
+  // it; a planned lift is skipped for today, the program left as it is. Undo for 5 s puts back the sets, the card where it was,
+  // and the plan; after that the sets stay in More › Deleted sets for 30 days.
   const [removed, setRemoved] = useState<{ name: string; sets: SetEntry[]; at: number; skipped: string | null } | null>(null);
   useLayoutEffect(() => { if (!removed) return; const t = setTimeout(() => setRemoved(null), 5000); return () => clearTimeout(t); }, [removed]);
   const removeCard = async (n: string) => {
@@ -197,22 +235,18 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
     if (sets.length && !(await store.removeMany(sets.map((e) => e.id)))) return;
     const at = extra.findIndex((x) => sameExercise(x, n));
     setExtra((xs) => xs.filter((x) => !sameExercise(x, n)));
-    // A rest running for this lift's next set has nothing to lead to now.
-    if (date === today && currentRest()?.card === n.toLowerCase()) closeTimers();
-    const slot = programs.program && plan
-      ? (plan.quick != null ? plan.slots ?? [] : (programs.program.days[plan.day] ?? programs.program.days[0]).slots).find((s) => sameExercise(plan.swaps[s.exercise] ?? s.exercise, n))
-      : undefined;
-    const skipped = slot && plan && !plan.skips.includes(slot.exercise) ? slot.exercise : null;
-    if (skipped && plan) void programs.savePlan({ ...plan, skips: [...plan.skips, skipped] });
-    setRemoved({ name: n, sets, at, skipped });
+    endRestFor(n);
+    setFinished(null);
+    setRemoved({ name: n, sets, at, skipped: skipFor(n) });
   };
   const undoRemove = async () => {
     const r = removed;
     if (!r || (r.sets.length && !(await store.restoreMany(r.sets)))) return;
     if (r.at >= 0) setExtra((xs) => (xs.some((x) => sameExercise(x, r.name)) ? xs : [...xs.slice(0, r.at), r.name, ...xs.slice(r.at)]));
-    if (r.skipped && plan) void programs.savePlan({ ...plan, skips: plan.skips.filter((x) => x !== r.skipped) });
+    unskip(r.skipped);
     setRemoved(null);
   };
+  const setsOn = (n: string) => store.entries.filter((e) => e.date === date && sameExercise(e.exercise, n)).length;
   // Null = automatic: open while the day has lifts left, folded once every planned lift is done or skipped.
   const [planOpen, setPlanOpen] = useState<boolean | null>(null);
   // A new card lands at the bottom, off-screen: bring it up. The plan stays as it was; it's the list of what's next.
@@ -478,6 +512,17 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       )}
       {/* Which gym only matters once there's a choice of them. */}
       {gyms.gyms.length > 1 && gyms.active && <button className="gym-line" onClick={onOpenGym}><span>at <b className="pname">{gyms.active.name}</b></span><Icon name="chev-right" size={16} sw={2} /></button>}
+      {/* Plan S6: one line once the last photos are N days old (picked on Photos); gone once he shoots or taps Not now. The first
+          card on Today, above Ready (owner, 2026-11-30). */}
+      {photoDue != null && onOpenPhotos && (
+        <div className="card note-card photo-day" role="group" aria-label="Photo day">
+          <span><b>Photo day</b> · {photoDue} days since your last photos</span>
+          <span className="photo-day-acts">
+            <button type="button" className="mini primary" onClick={onOpenPhotos}>Take them</button>
+            <button type="button" className="mini" onClick={() => { snoozePhotoDay(owner, today); setPhotoTaps((n) => n + 1); }}>Not now</button>
+          </span>
+        </div>
+      )}
       {/* Owner Q5: the tile at the top of Today, about today only; the Energy chips in it. */}
       {date === today && morning && <ReadyCard input={readyIn} morning={morning} body={body} worked={worked} sys={sys} slots={todaySlots} onOpenLift={onOpen} onPickDay={pick} />}
       {news && onOpenNews && (
@@ -514,16 +559,6 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
         <SuggestedToday profile={profile} entries={store.entries} date={date} gym={gyms.active} loadFor={loadFor} onOpen={goTo} />
       )}
       {date === today && <TodayDigest owner={owner} entries={store.entries} profile={profile} today={today} recap={recap} />}
-      {/* Plan S6: one line once the last photos are N days old (picked on Photos); gone once he shoots or taps Not now. */}
-      {photoDue != null && onOpenPhotos && (
-        <div className="card note-card photo-day" role="group" aria-label="Photo day">
-          <span><b>Photo day</b> · {photoDue} days since your last photos</span>
-          <span className="photo-day-acts">
-            <button type="button" className="mini primary" onClick={onOpenPhotos}>Take them</button>
-            <button type="button" className="mini" onClick={() => { snoozePhotoDay(owner, today); setPhotoTaps((n) => n + 1); }}>Not now</button>
-          </span>
-        </div>
-      )}
       {light && <LightWeekLine to={light.to} today={today} onEnd={() => { endLight(owner, store.entries, date); snoozeDeload(owner, today); setDeloadTaps((n) => n + 1); }} />}
       {offerDeload && sys && <DeloadPrompt s={sys} onStart={() => { startLight(owner, today); setDeloadTaps((n) => n + 1); }} onLater={() => { snoozeDeload(owner, today); setDeloadTaps((n) => n + 1); }} />}
       {date === today && update && programs.program && <ProgramUpdateCard owner={owner} program={programs.program} update={update}
@@ -533,7 +568,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       {lastUnseen && <LastWorkoutLine entries={store.entries} date={lastUnseen} today={today} profile={profile}
         onOpen={() => { markFinished(owner, lastUnseen, { seen: true }); setFinishRev((n) => n + 1); onOpenDay?.(lastUnseen); }} />}
       {cards.length === 0 && <p className="muted">{date < today ? 'Nothing logged that day.' : 'Nothing logged yet today.'}</p>}
-      {cards.map((n) => <SwipeRemove key={n.toLowerCase()} onRemove={() => void removeCard(n)}><ExerciseCard exercise={n} date={date} today={today} store={store} settings={settings} onOpen={onOpen} onRemove={() => void removeCard(n)}
+      {cards.map((n) => <SwipeRemove key={n.toLowerCase()} onRemove={() => void removeCard(n)} confirm={setsOn(n) > 0 ? `Delete ${plural(setsOn(n), 'set')}?` : null}><ExerciseCard exercise={n} date={date} today={today} store={store} settings={settings} onOpen={onOpen} onDone={() => doneCard(n)}
         plannedSets={plannedSets(programs.program, plan, n)} plannedMinutes={plannedMinutes(programs.program, plan, n)} gym={gyms.active?.name} plates={platesOf(gyms.active)} who={who} left={hasPlan ? left : []} onGo={goTo}
         swappedFrom={plan ? Object.entries(plan.swaps).find(([, to]) => sameExercise(to, n))?.[0] : undefined}
         openReq={openReq && sameExercise(openReq.to, n) ? openReq : null}
@@ -545,6 +580,10 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       {removed && (
         <p className="remove-toast" role="status"><span>{removed.name} removed from today{removed.sets.length > 0 && ` · ${plural(removed.sets.length, 'set')} deleted`}</span>
           <button type="button" className="mini" onClick={() => void undoRemove()}>Undo</button></p>
+      )}
+      {finished && (
+        <p className="remove-toast" role="status"><span>{finished.name} done{finished.left > 0 && ` · ${plural(finished.left, 'planned set')} skipped`}</span>
+          <button type="button" className="mini" onClick={undoDone}>Undo</button></p>
       )}
       {/* Below the cards, so the card you're logging on never moves down. */}
       {!summary && <SessionSummary entries={store.entries} date={date} past={date < today} />}

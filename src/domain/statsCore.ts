@@ -12,7 +12,7 @@ import { liftKey } from './ids';
 import { e1rm, liftSets, learnable } from './stats';
 import { familyOf } from './statsTiles';
 import { restSeconds, type RestFrom } from './timing';
-import type { SetEntry } from './types';
+import { testCounts, type SetEntry } from './types';
 
 // Stats v2's last tiles (plan .superpowers/redesign/stats-v2 §4 S4/S5): relative strength, each muscle's weeks against its band,
 // the best-set reading beside the core's level, and the learning core's tiles: fatigue per set, the best rest, the next session's
@@ -103,7 +103,7 @@ export function muscleSources(entries: readonly SetEntry[], muscle: Muscle, from
   const days = new Map<string, Map<string, number>>(); // day → lift → sets
   const factor = new Map<string, number>();
   for (const e of entries) {
-    if (e.date < lo || e.date >= hi || e.flags.includes('warmup') || e.cardio) continue;
+    if (e.date < lo || e.date >= hi || e.flags.includes('warmup') || e.cardio || !testCounts(e)) continue;
     const f = muscleVector(e.exercise)?.[muscle];
     if (!f) continue;
     factor.set(e.exercise, f);

@@ -25,3 +25,15 @@ describe('a test set is not one of the plan’s sets', () => {
     expect(foldCount([...testPlusTwo, set(35, 7)], 3)).toEqual({ complete: true, count: '3/3 sets ✓' });
   });
 });
+
+describe('a test of 5+ reps is one of the plan’s sets (owner, 2026-11-30)', () => {
+  const testOf = (reps: number) => [set(40, reps, ['test']), set(35, 9), set(35, 7)];
+  it('a test of 5 and 2 working sets finish the 3-set lift; a test of 4 doesn’t', () => {
+    expect(leftToDo(program, plan, testOf(5))).toEqual([]);
+    expect(leftToDo(program, plan, testOf(4))).toEqual(['DB Curl']);
+  });
+  it('the folded card counts it: 3/3 with a test of 5, 2/3 with a test of 4', () => {
+    expect(foldCount(testOf(5), 3)).toEqual({ complete: true, count: '3/3 sets ✓' });
+    expect(foldCount(testOf(4), 3)).toEqual({ complete: false, count: '2/3 sets' });
+  });
+});

@@ -8,6 +8,18 @@ const s = (date: string, exercise: string, weight: number, reps: number, flags: 
 });
 const TODAY = '2026-10-05';
 
+describe('daySummary’s sets per muscle count a test from 5 reps (owner, 2026-11-30)', () => {
+  it('a test single adds no muscle sets; a test of 5 adds one', () => {
+    const work = [s(TODAY, 'Cable Curl', 40, 10), s(TODAY, 'Cable Curl', 40, 9)];
+    const biceps = (xs: SetEntry[]) => daySummary(xs, TODAY).muscles.find(([m]) => m === 'Biceps')?.[1] ?? 0;
+    const base = biceps(work);
+    expect(base).toBeGreaterThan(0);
+    expect(biceps([...work, s(TODAY, 'Cable Curl', 60, 1, ['test'])])).toBe(base);
+    expect(biceps([...work, s(TODAY, 'Cable Curl', 60, 4, ['test'])])).toBe(base);
+    expect(biceps([...work, s(TODAY, 'Cable Curl', 50, 5, ['test'])])).toBeCloseTo(base * 1.5);
+  });
+});
+
 describe('prSetIds', () => {
   it('marks a set that beats every earlier set of the lift, not the first set ever', () => {
     const first = s('2026-09-28', 'Bench Press', 135, 8);

@@ -1,4 +1,4 @@
-import { isTraining, isWorking } from './progression';
+import { countsAsSet, isWorking } from './progression';
 import { sameExercise } from './stats';
 import type { SetEntry } from './types';
 
@@ -30,8 +30,8 @@ export function upNext(o: { exercise: string; entries: readonly SetEntry[]; date
 
 type Day = { entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined };
 function counts(o: Day) {
-  // A test single isn't one of the plan's sets (owner, 2026-10-23).
-  const done = (lift: string) => o.entries.filter((e) => e.date === o.date && sameExercise(e.exercise, lift) && isTraining(e)).length;
+  // A test single isn't one of the plan's sets (owner, 2026-10-23); a test of 5+ reps is (2026-11-30).
+  const done = (lift: string) => o.entries.filter((e) => e.date === o.date && sameExercise(e.exercise, lift) && countsAsSet(e)).length;
   const more = (lift: string) => { const p = o.planned(lift); return p == null || p <= 0 || done(lift) < p; };
   return { done, more };
 }
@@ -58,7 +58,7 @@ export function onLift(o: { exercise: string; entries: readonly SetEntry[]; date
     if (sameExercise(lift, o.exercise)) continue;
     const sets = day.filter((e) => sameExercise(e.exercise, lift) && isWorking(e));
     const p = o.planned(lift);
-    if (p != null && p > 0 && sets.filter(isTraining).length >= p) continue; // done
+    if (p != null && p > 0 && sets.filter(countsAsSet).length >= p) continue; // done
     const t = Math.max(o.touched(lift) ?? -Infinity, ...sets.map(at));
     if (t > since && (!best || t > best.t)) best = { lift, t };
   }

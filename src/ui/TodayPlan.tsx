@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { PairPlan } from '../domain/supersetPlan';
 import type { SetEntry } from '../domain/types';
-import { defaultSettings, isTraining } from '../domain/progression';
+import { countsAsSet, defaultSettings } from '../domain/progression';
 import { FLEX_NAME, nextDay, slotSets, type DayPlan, type Program, type Slot } from '../domain/program';
 import { repUnit } from '../domain/lifts';
 import { FlexHelp, FlexSize, flexValue, keptFlexUnit, type FlexUnit } from './FlexSize';
@@ -31,8 +31,8 @@ export const planHow = (L: Lengths): string => L.pace
 /** Both, as one line. */
 export const planLength = (L: Lengths): string => `≈ ${toMin(planSeconds(L))} min ${planHow(L)}`;
 
-/** Done for the plan: a working set that isn't a test (a max single is strength, not one of the sets), or a cardio bout. */
-const doneEntry = (e: SetEntry) => isTraining(e) || !!e.cardio;
+/** Done for the plan: a working set that counts (a test from 5 reps; a max single is strength, not one of the sets), or a cardio bout. */
+const doneEntry = (e: SetEntry) => countsAsSet(e) || !!e.cardio;
 
 /**
  * The day's plan: the one stored, else the suggested day (readiness S4: today's session in the week's plan, which may reorder the
@@ -169,7 +169,7 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
           <b>{n != null && <span className="ss-n">{n} · </span>}{target}</b>
           {target !== slot.exercise && <span className="muted small">for {slot.exercise}</span>}
           {/* The count rides under the name, so the name gets the width it needs. */}
-          <span className="muted small"><span className="plan-count">{skipped ? 'Skipped' : `${done}/${slot.sets}`}</span> · {slot.minutes != null
+          <span className="muted small"><span className="plan-count">{skipped ? (done > 0 ? `${done}/${slot.sets} · rest skipped` : 'Skipped') : `${done}/${slot.sets}`}</span> · {slot.minutes != null
             ? cardioTarget(entries, target, slot.minutes, plan.date).text
             : <>{range(slot, target)}{!skipped && loadFor && <span className="plan-load">{fmtLoad(loadFor(target, slot.sets))}</span>}</>}</span>
         </button>

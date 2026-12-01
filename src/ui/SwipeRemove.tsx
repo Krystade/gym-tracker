@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** How far the card slides to show Remove. */
 const OPEN = 96;
@@ -9,9 +9,17 @@ const SLOP = 8;
  * A Today card that a swipe right to left slides aside to show Remove (item 8, owner). Scrolling stays the browser's: the face
  * is `touch-action: pan-y`, and a drag that goes more down than across is never taken, so it scrolls as ever. A swipe back, or a
  * tap on the card, closes it. A drag started in a text field is the field's.
+ *
+ * `confirm` (owner, 2026-11-30: a lift's sets went with one tap): Remove on a card with sets asks first, in the
+ * page, just above the card ("Delete 3 sets?" Delete / Cancel); none, a card with nothing logged goes straight away.
  */
-export function SwipeRemove({ onRemove, children }: { onRemove: () => void; children: ReactNode }) {
+export function SwipeRemove({ onRemove, confirm, children }: { onRemove: () => void; confirm?: string | null; children: ReactNode }) {
   const [shown, setShown] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const ask = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (asking) ask.current?.scrollIntoView({ block: 'nearest' }); }, [asking]);
+  // A card with nothing left to delete (its sets gone elsewhere) has nothing to ask about.
+  if (asking && !confirm) setAsking(false);
   const [dx, setDx] = useState<number | null>(null);
   // The drag so far, in a ref: a quick flick lifts before a render has the last move.
   const g = useRef<{ id: number; x0: number; y0: number; dir: 'h' | 'v' | null; dx: number } | null>(null);
@@ -25,10 +33,19 @@ export function SwipeRemove({ onRemove, children }: { onRemove: () => void; chil
     g.current = null;
     setDx(null);
   };
-  return (
+  return (<>
+    {asking && confirm && (
+      <div ref={ask} className="confirm-delete swipe-confirm" role="group" aria-label={confirm}>
+        <p className="swipe-confirm-q">{confirm}</p>
+        <div className="form-actions">
+          <button type="button" onClick={() => setAsking(false)}>Cancel</button>
+          <button type="button" className="danger" onClick={() => { setAsking(false); onRemove(); }}>Delete</button>
+        </div>
+      </div>
+    )}
     <div className="swipe" data-open={shown || undefined} data-moving={dx != null || undefined}>
       <button type="button" className="swipe-remove" tabIndex={shown ? 0 : -1} aria-hidden={!shown && dx == null}
-        onClick={() => { setShown(false); onRemove(); }}>Remove</button>
+        onClick={() => { setShown(false); if (confirm) setAsking(true); else onRemove(); }}>Remove</button>
       <div className="swipe-face" style={off ? { transform: `translateX(${off}px)` } : undefined}
         onPointerDown={(e) => {
           if (e.button !== 0 || (e.target as Element).closest('input, textarea, select')) return;
@@ -60,5 +77,5 @@ export function SwipeRemove({ onRemove, children }: { onRemove: () => void; chil
         {children}
       </div>
     </div>
-  );
+  </>);
 }

@@ -2,8 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
 import { goto, openProgram } from './nav';
 
-// Item 8 (owner): a lift comes off today from its card, by its × or a swipe right to left; today only, the program as it was. Its
-// sets today go with it, with an Undo for 5 s.
+// Item 8 (owner): a lift comes off today from its card by a swipe right to left; today only, the program as it was. Its sets
+// today go with it, asked first when it has any (owner, 2026-11-30), with an Undo for 5 s. The ✓ on an open card is Done: it
+// folds the card and skips the lift's planned sets still to do, deleting nothing.
 test.use({ serviceWorkers: 'block' });
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'history.sample.csv');
 
@@ -32,26 +33,30 @@ const logSet = async (card: Locator) => {
 };
 const big = async (l: Locator) => { const b = (await l.boundingBox())!; expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44); };
 
-test('the × takes a lift and its sets off today, Undo brings them back, and 5 s later the offer is gone', async ({ page }) => {
+test('Done folds the lift and deletes nothing; Undo opens it again, and 5 s later the offer is gone', async ({ page }) => {
   await start(page);
   const card = await add(page, 'DB Curl');
   await logSet(card);
   await logSet(card);
-  const x = card.getByRole('button', { name: 'Remove DB Curl from today' });
-  await big(x);
-  await x.click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /^Remove/ })).toHaveCount(0); // no × that deletes
+  const done = card.getByRole('button', { name: 'Done with DB Curl' });
+  await big(done);
+  await page.screenshot({ path: 'screenshots/r69-done-button.png' });
+  await done.click();
+  // Folded, its 2 sets kept.
+  await expect(card).toHaveClass(/folded/);
+  await expect(card).toContainText('2 sets');
   // Its rest ("set 3 next") went with it.
   await expect(page.locator('.rest-timer')).toHaveCount(0);
-  const toast = page.getByRole('status').filter({ hasText: 'DB Curl removed' });
-  await expect(toast).toContainText('2 sets deleted');
+  const toast = page.getByRole('status').filter({ hasText: 'DB Curl done' });
+  await expect(toast).toHaveText(/^DB Curl done\s*Undo$/); // not planned: nothing skipped to say
   await big(toast.getByRole('button', { name: 'Undo' }));
-  await page.screenshot({ path: 'screenshots/r29-remove-toast.png' });
+  await page.screenshot({ path: 'screenshots/r69-done-toast.png' });
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(card.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(2);
   await expect(toast).toHaveCount(0);
-  // Again, and let it go: after 5 s no Undo, and the sets are gone for good (a reload doesn't bring the card back).
-  await card.getByRole('button', { name: 'Remove DB Curl from today' }).click();
+  // Again, and let it go: after 5 s no Undo, and the sets are still there after a reload.
+  await card.getByRole('button', { name: 'Done with DB Curl' }).click();
   await expect(toast).toBeVisible();
   await page.clock.runFor(4_000);
   await expect(toast).toBeVisible();
@@ -59,11 +64,46 @@ test('the × takes a lift and its sets off today, Undo brings them back, and 5 s
   await expect(toast).toHaveCount(0);
   await page.reload();
   await goto(page, 'Today');
-  await expect(page.getByRole('button', { name: 'Add exercise' })).toBeVisible();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(2); // open again: a reload starts cards automatic
+  // A card with nothing logged on it goes: there is nothing to fold.
+  const press = await add(page, 'Leg Press');
+  await press.getByRole('button', { name: 'Done with Leg Press' }).click();
+  await expect(press).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Leg Press done' })).toBeVisible();
 });
 
-test('a planned lift comes off today only: the plan skips it, the program keeps it', async ({ page }) => {
+test('Done on a planned lift skips its sets left for today: the plan and Up Next go past it, the program keeps it', async ({ page }) => {
+  await start(page);
+  await openProgram(page);
+  await page.getByRole('textbox', { name: 'Days per week' }).fill('2');
+  await page.getByRole('textbox', { name: 'Sets per session' }).fill('14');
+  await page.getByRole('button', { name: 'Build program' }).click();
+  await expect(page.locator('section').filter({ has: page.getByRole('heading', { name: /^Day A/ }) }).first()).toBeVisible();
+  await page.getByRole('button', { name: '‹ Back' }).click();
+  const slots = page.getByRole('list', { name: 'Planned exercises' });
+  const first = (await slots.locator('.plan-name').first().getAttribute('data-exercise'))!;
+  const planned = Number((await slots.getByRole('listitem').first().locator('.plan-count').textContent())!.split('/')[1]);
+  expect(planned).toBeGreaterThan(1);
+  await slots.locator('.plan-name').first().click();
+  const card = page.locator(`[data-card="${first.toLowerCase()}"]`);
+  await logSet(card);
+  await card.getByRole('button', { name: `Done with ${first}` }).click();
+  await expect(card).toHaveClass(/folded/);
+  const toast = page.getByRole('status').filter({ hasText: `${first} done` });
+  await expect(toast).toContainText(`${planned - 1} planned set${planned - 1 === 1 ? '' : 's'} skipped`);
+  await expect(slots.getByRole('listitem').first()).toContainText(`1/${planned} · rest skipped`);
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(slots.getByRole('listitem').first()).toContainText(`1/${planned}`);
+  await expect(slots.getByRole('listitem').first()).not.toContainText('skipped');
+  await expect(card).not.toHaveClass(/folded/);
+  await card.getByRole('button', { name: `Done with ${first}` }).click();
+  await expect(slots.getByRole('listitem').first()).toContainText('rest skipped');
+  // The program is as it was: the lift is still on its day.
+  await openProgram(page);
+  await expect(page.getByRole('main')).toContainText(first);
+});
+
+test('a planned lift deleted by a swipe comes off today only: the plan skips it, the program keeps it', async ({ page }) => {
   await start(page);
   await openProgram(page);
   await page.getByRole('textbox', { name: 'Days per week' }).fill('2');
@@ -77,7 +117,8 @@ test('a planned lift comes off today only: the plan skips it, the program keeps 
   await slots.locator('.plan-name').first().click();
   const card = page.locator(`[data-card="${first.toLowerCase()}"]`);
   await logSet(card);
-  await card.getByRole('button', { name: `Remove ${first} from today` }).click();
+  await swipeRemove(page, card);
+  await page.getByRole('group', { name: 'Delete 1 set?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(card).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: `${first} removed` })).toContainText('1 set deleted');
   await expect(slots.getByRole('listitem').first()).toContainText('Skipped');
@@ -120,7 +161,38 @@ test('a swipe right to left shows Remove; a drag down the cards never does', asy
   await page.waitForTimeout(300); // the slide's transition, for the PNG
   await page.screenshot({ path: 'screenshots/r29-swipe-remove.png' });
   await remove.click();
+  // A card with sets asks first, in the page, under the card: Cancel keeps everything.
+  const ask = page.getByRole('group', { name: 'Delete 1 set?' });
+  await expect(ask).toBeVisible();
+  await expect(curl).toBeVisible();
+  await big(ask.getByRole('button', { name: 'Delete' }));
+  await big(ask.getByRole('button', { name: 'Cancel' }));
+  await page.screenshot({ path: 'screenshots/r69-delete-confirm.png' });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(curl.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(1);
+  await swipeRemove(page, curl);
+  await ask.getByRole('button', { name: 'Delete' }).click();
   await expect(curl).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'DB Curl removed' })).toContainText('1 set deleted');
+  const toast = page.getByRole('status').filter({ hasText: 'DB Curl removed' });
+  await expect(toast).toContainText('1 set deleted');
   await expect(page.locator('[data-card="leg press"]')).toBeVisible();
+  // Undo after a delete, as before.
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(curl.getByRole('list', { name: 'Sets for DB Curl' }).getByRole('listitem')).toHaveCount(1);
+  // A card with nothing logged goes without asking.
+  await swipeRemove(page, page.locator('[data-card="leg press"]'));
+  await expect(page.locator('[data-card="leg press"]')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: /^Delete/ })).toHaveCount(0);
 });
+
+/** Swipes `card` right to left and taps Remove. */
+async function swipeRemove(page: Page, card: Locator) {
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const head = card.locator('.card-head, .fold-line, button').first();
+  const b = (await head.boundingBox())!;
+  await drag(head, { x: b.x + b.width - 60, y: b.y + 10 }, { dx: -15, dy: 1 }, true);
+  const remove = page.getByRole('button', { name: 'Remove', exact: true });
+  await expect(remove).toBeVisible();
+  await remove.click();
+}

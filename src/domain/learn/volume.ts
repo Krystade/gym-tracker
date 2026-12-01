@@ -6,7 +6,7 @@ import { liftKey } from '../ids';
 import { MUSCLES, muscleVector, type Muscle } from '../muscles';
 import { persistentPain } from '../painPlan';
 import { targetFor, type Profile } from '../profile';
-import type { SetEntry } from '../types';
+import { testCounts, type SetEntry } from '../types';
 import type { Est } from './capacity';
 import { energyOf, isLight, P_STAR, scaleOf, systemic, type Systemic } from './deload';
 import { normCdf } from './num';
@@ -120,7 +120,7 @@ export function volumeAdvice(entries: readonly SetEntry[], body: readonly BodyDa
     for (const m of MUSCLES) base[m] += sets[m] / n;
     const end = addDays(w, 7);
     for (const e of entries) {
-      if (e.date < w || e.date >= end || !isSession(e)) continue;
+      if (e.date < w || e.date >= end || !isSession(e) || !testCounts(e)) continue; // a test from 5 reps, as the weeks' sets count
       const v = muscleVector(e.exercise);
       if (!v) continue;
       days.add(e.date);

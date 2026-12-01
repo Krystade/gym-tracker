@@ -5,7 +5,7 @@ import { MUSCLES, muscleVector, type Muscle } from './muscles';
 import type { Profile } from './profile';
 import { isWorking } from './progression';
 import { fitTargets, setYield, weeklyBudget } from './targets';
-import type { SetEntry } from './types';
+import { testCounts, type SetEntry } from './types';
 
 // The weekly goals (owner, 2026-11-21): sessions a week, and sets a week beside it. Either met makes the calendar week a goal
 // week (domain/goalHit). The sets goal is the profile's own when set by hand (More › Weekly goal), else the muscles' weekly
@@ -63,7 +63,7 @@ function dayTotals(entries: readonly SetEntry[], keep: (e: SetEntry) => boolean)
   for (const e of entries) {
     if (!counts(e) || !keep(e)) continue;
     lifted.add(e.date);
-    const v = muscleVector(e.exercise);
+    const v = testCounts(e) ? muscleVector(e.exercise) : null; // a test counts as a set from 5 reps (types testCounts)
     if (!v) continue;
     const d = byDay.get(e.date) ?? byDay.set(e.date, Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>).get(e.date)!;
     for (const [m, f] of Object.entries(v) as [Muscle, number][]) d[m] += f;

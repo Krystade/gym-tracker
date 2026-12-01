@@ -2,7 +2,7 @@ import { isHold, isHoldLift } from './care';
 import { defaultSettings, isTest, isWorking, nextTarget, rangePart, type ExerciseSettings, type Target, type TargetPart } from './progression';
 import type { DayPlan, Program } from './program';
 import { daySets, sameExercise, sessionsFor, learnable } from './stats';
-import type { SetEntry } from './types';
+import { testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
 import { coreBefore, decay } from './learn';
 import { liftKey } from './ids';
@@ -143,7 +143,7 @@ export interface NextSet { weight: number; reps: number; extra: boolean; learned
  * The next set, from the last one done today (owner, 2026-10-23: "a suggested next set that's recalculated when data is entered,
  * in case I want to do more than planned"): its weight, its reps less the learned within-session drop (setDrop); without one,
  * less the step the day's targets take between those sets; without those, the same reps. `done`: today's sets of the lift, in
- * the order done. A test is strength, not a set to aim from, and not one of the sets planned. Null before a training set.
+ * the order done. A test is strength, not a set to aim from; from 5 reps it is one of the sets planned. Null before a training set.
  *
  * Reps in reserve (owner, 2026-11-21: 130 × 10 at 4+ in reserve, then "9"; it should be more). The backtest (round 2,
  * 2026-11-22) found the full raise (reserve less the 2 the targets aim for) put the next set about 0.4 reps too high, and
@@ -158,7 +158,9 @@ export function nextSet(entries: readonly SetEntry[], exercise: string, date: st
   if (!last || last.reps == null) return null;
   const learned = s.unit ? null : setDrop(entries, exercise, date, working.length);
   const sameWeight = !!s.perSet && s.weight === last.weight;
-  const i = training.length, plan = sameWeight && i < s.perSet!.length ? Math.max(0, s.perSet![i - 1] - s.perSet![i]) : 0;
+  // Which planned set is next: the sets that count (a test of 5+ reps among them, types testCounts); the set aimed from is still
+  // the last that isn't a test.
+  const i = working.filter(testCounts).length, plan = sameWeight && i < s.perSet!.length ? Math.max(0, s.perSet![i - 1] - s.perSet![i]) : 0;
   const d = learned ?? plan;
   // The number the note says: last set's less the drop (a hold of 47 s again is 47 s, not 45).
   const base = Math.max(1, Math.round(last.reps - d));

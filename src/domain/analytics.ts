@@ -1,6 +1,6 @@
 import { isCardioEntry } from './cardio';
 import { muscleVector, MUSCLES, type Muscle } from './muscles';
-import type { SetEntry } from './types';
+import { testCounts, type SetEntry } from './types';
 import { goalWeekHit, type WeekGoals } from './goalHit';
 
 const toDate = (d: string) => { const [y, m, day] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, day)); };
@@ -56,7 +56,8 @@ function muscleDays(entries: readonly SetEntry[], from: string, to: string, unma
   const byDay = new Map<string, Record<Muscle, number>>();
   for (const e of entries) {
     // Cardio counts as minutes (domain/cardio), not muscle sets, and isn't unknown either.
-    if (e.date < from || e.date >= to || e.flags.includes('warmup') || e.cardio) continue;
+    // A test counts as a set from 5 reps (types testCounts).
+    if (e.date < from || e.date >= to || e.flags.includes('warmup') || e.cardio || !testCounts(e)) continue;
     const v = muscleVector(e.exercise);
     if (!v) { unmapped?.add(e.exercise); continue; }
     const day = byDay.get(e.date) ?? byDay.set(e.date, zero()).get(e.date)!;
@@ -127,8 +128,10 @@ export function weeklySummary(entries: SetEntry[], weeks: number, today: string)
     const w = out[i];
     if (isCardioEntry(e)) cardio.add(e.date);
     else if (!e.flags.includes('warmup')) {
-      w.sets += 1; lift.add(e.date);
-      const v = muscleVector(e.exercise);
+      // The day is a session whatever it held; a test counts as one of its sets from 5 reps (types testCounts).
+      lift.add(e.date);
+      if (testCounts(e)) w.sets += 1;
+      const v = testCounts(e) ? muscleVector(e.exercise) : null;
       if (v) { const d = perDay.get(e.date) ?? perDay.set(e.date, zero()).get(e.date)!; for (const [m, f] of Object.entries(v) as [Muscle, number][]) d[m] += f; }
     }
     if (e.weight > 0 && e.reps != null && !e.flags.includes('hold')) w.tonnage += e.weight * e.reps;

@@ -156,3 +156,31 @@ test('the tag row and a set’s tags reach another phone on the same account', a
   await b.getByRole('button', { name: 'Details' }).click();
   await expect(flags(b).getByRole('button')).toHaveText(['Pain', 'Unsure', 'Warm-up', '2× pulley', 'Form fail', 'Extra good form', 'Full stack', 'No spot', 'Paused', 'Edit tags']);
 });
+
+test('No spot carries to the lift’s next set the same day, never to another day, and keeps Details folded', async ({ page }) => {
+  await page.clock.install({ time: T });
+  await page.goto('/');
+  await addBench(page);
+  const noSpot = () => flags(page).getByRole('button', { name: 'No spot', exact: true });
+  await logBench(page, '135', '8', ['No spot']); // also checks Details folded again after the set
+  await expect(rows(page).first()).toContainText(/no spot/i);
+  // The next set's form has it on, without Details held open for it.
+  await expect(page.getByRole('button', { name: /^Details/ })).toHaveText('Details');
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(noSpot()).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Add set' }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1)).toContainText(/no spot/i);
+  // A reload the same day: the card starts from today's last set, so still on.
+  await page.reload();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(noSpot()).toHaveAttribute('aria-pressed', 'true');
+  // The next day: off (2× pulley carries from last time; No spot never does).
+  await page.clock.setSystemTime(new Date('2026-10-03T18:00:00'));
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await addBench(page);
+  await expect(page.getByRole('button', { name: /^Details/ })).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(noSpot()).toHaveAttribute('aria-pressed', 'false');
+});

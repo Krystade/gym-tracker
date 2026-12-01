@@ -13,6 +13,14 @@ export const isSeverity = (n: unknown): n is Severity => n === 0 || n === 1 || n
  */
 export const hurts = (e: { flags: readonly string[]; painSeverity?: number }): boolean => e.flags.includes('pain') && e.painSeverity !== TINGLE;
 
+/** The reps from which a test is also one of the day's sets (owner, 2026-11-30): a heavier test (a single, a triple) is a strength reading only. */
+export const TEST_SET_REPS = 5;
+/**
+ * Whether a set counts toward every set count (the plan's sets, a card's n/N, Today so far, Up Next, the week's muscle sets and
+ * goals): any set that isn't a test, and a test of TEST_SET_REPS reps or more. The one rule each count adds to its own.
+ */
+export const testCounts = (e: { flags: readonly string[]; reps: number | null }): boolean => !e.flags.includes('test') || (e.reps ?? 0) >= TEST_SET_REPS;
+
 export const REGIONS = ['elbow', 'lower back', 'shoulder', 'wrist', 'knee', 'other'] as const;
 export type Region = (typeof REGIONS)[number];
 export const isRegion = (s: string): s is Region => (REGIONS as readonly string[]).includes(s);

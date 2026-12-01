@@ -3,7 +3,7 @@ import { resolveLift } from './lifts';
 import { e1rm, estimateWeightForReps, sessionsFor, learnable, liftIndex, perLog } from './stats';
 import { isCardio } from './cardio';
 import { AWAY_CAP, awayShift, awaySlope, type AwayFit, type AwayPoint } from './learn/away';
-import { hurts, type SetEntry } from './types';
+import { hurts, testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
 import { isHold, isHoldLift, isTimedSet } from './care';
 import { coreBefore, logBefore } from './learn';
@@ -308,8 +308,13 @@ export const isTest = (s: SetEntry): boolean => s.flags.includes('test');
  * recalibrates instead (see `nextTarget`): a lone max-effort set isn't a session to add reps to.
  */
 export const isProgressionSet = (s: SetEntry): boolean => isWorking(s);
-/** A working set that isn't a test: what the plan's sets, a card's count and "Today so far" count (owner, 2026-10-23). */
+/** A working set that isn't a test: what progression aims from (a test is strength, not a set to repeat; owner, 2026-10-23). */
 export const isTraining = (s: SetEntry): boolean => isWorking(s) && !isTest(s);
+/**
+ * A working set that counts as one of the day's sets: what the plan's sets, a card's count and Up Next count. A test counts from
+ * 5 reps (types testCounts, owner 2026-11-30); a single or a triple stays a strength reading only.
+ */
+export const countsAsSet = (s: SetEntry): boolean => isWorking(s) && testCounts(s);
 
 /**
  * `planned`: the sets the plan has for this lift today, where known. Last time's extra sets at the top weight don't hold the

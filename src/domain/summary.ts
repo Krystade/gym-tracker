@@ -3,7 +3,7 @@ import { isTraining, isWorking } from './progression';
 import { byOrderDone, daySets, lastSession, sameExercise } from './stats';
 import { prKinds } from './records';
 import { liftKey } from './ids';
-import type { SetEntry } from './types';
+import { testCounts, type SetEntry } from './types';
 
 const key = liftKey;
 
@@ -42,7 +42,8 @@ export function daySummary(entries: SetEntry[], date: string): DaySummary {
     return { exercise, top, times, last: prev.length ? topSet(prev) : null, pr };
   });
   const per = new Map<Muscle, number>();
-  for (const e of today) for (const [m, f] of Object.entries(muscleVector(e.exercise) ?? {}) as [Muscle, number][]) per.set(m, (per.get(m) ?? 0) + f);
+  // The sets each muscle got: a test only from 5 reps (types testCounts), as every set count reads it.
+  for (const e of today) if (testCounts(e)) for (const [m, f] of Object.entries(muscleVector(e.exercise) ?? {}) as [Muscle, number][]) per.set(m, (per.get(m) ?? 0) + f);
   const muscles = [...per].sort((a, b) => b[1] - a[1]);
   return { lifts, muscles };
 }

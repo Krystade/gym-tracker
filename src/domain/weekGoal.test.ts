@@ -20,6 +20,21 @@ const own = (sets: number, sessions = 2): Profile => ({ ...defaultProfile(), wee
 // 2026-11-16 is a Monday.
 const MON = '2026-11-16', TUE = '2026-11-17', WED = '2026-11-18', SUN = '2026-11-22', NEXT_MON = '2026-11-23';
 
+describe('the week’s sets count a test from 5 reps (owner, 2026-11-30)', () => {
+  it('weekCount and weeklySummary: a test single is no set, a test of 5 is one; the day is a session either way', () => {
+    const work = many(MON, 'Cable Curl', 2);
+    const base = weekCount(work, MON);
+    const single = weekCount([...work, set(MON, 'Cable Curl', { reps: 1, flags: ['test'] })], MON);
+    const five = weekCount([...work, set(MON, 'Cable Curl', { reps: 5, flags: ['test'] })], MON);
+    expect(single).toEqual(base);
+    expect(five.sets).toBeCloseTo(base.sets * 1.5);
+    expect(weekCount([set(TUE, 'Cable Curl', { reps: 3, flags: ['test'] })], MON)).toEqual({ sessions: 1, sets: 0 });
+    const ws = (xs: SetEntry[]) => weeklySummary(xs, 1, SUN)[0];
+    expect(ws([...work, set(MON, 'Cable Curl', { reps: 1, flags: ['test'] })])).toMatchObject({ sets: 2, sessions: 1, muscleSets: ws(work).muscleSets });
+    expect(ws([...work, set(MON, 'Cable Curl', { reps: 6, flags: ['test'] })])).toMatchObject({ sets: 3, sessions: 1 });
+  });
+});
+
 describe('goalHit', () => {
   it('either goal makes the week; which one says so', () => {
     expect(goalHit({ sessions: 1, sets: 10 }, { sessions: 2, sets: 20 })).toBeNull();

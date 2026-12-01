@@ -140,6 +140,10 @@ describe('nextSet (item 11: owner, 2026-10-23)', () => {
     expect(at(oct12, [...three, s(day, 'DB Curl', 30, 9)])).toMatchObject({ weight: 30, reps: 9, extra: true });
     // The test isn't one of the sets planned.
     expect(at(oct12, [s(day, 'DB Curl', 45, 1, ['test']), ...three.slice(0, 2)])).toMatchObject({ extra: false });
+    // A test of 5+ reps is (owner, 2026-11-30): with 2 working sets it fills the 3 planned, so the next is an extra one, still aimed
+    // from the last working set.
+    expect(at(oct12, [s(day, 'DB Curl', 40, 6, ['test']), ...three.slice(0, 2)])).toMatchObject({ weight: 35, reps: 8, extra: true });
+    expect(at(oct12, [s(day, 'DB Curl', 40, 4, ['test']), ...three.slice(0, 2)])).toMatchObject({ weight: 35, extra: false });
   });
   it('with a learned drop, the last set’s reps less it', () => {
     // Eight sessions of 12, 10, 8: his sets drop about 2.

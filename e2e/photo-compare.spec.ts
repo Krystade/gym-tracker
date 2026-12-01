@@ -110,6 +110,10 @@ test('photo day: a line on Today once the last photos are 2 weeks old, Not now p
   await goto(page, 'Today');
   const line = page.getByRole('group', { name: 'Photo day' });
   await expect(line).toContainText('16 days since your last photos');
+  // The first card on Today, above Ready (owner, 2026-11-30).
+  const ready = page.getByRole('region', { name: 'Ready' });
+  await expect(ready).toBeVisible();
+  expect((await line.boundingBox())!.y).toBeLessThan((await ready.boundingBox())!.y);
   await line.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'screenshots/52-photo-day.png' });
   // Taken from the line: Photos without the backup nudge on top of the reminder.

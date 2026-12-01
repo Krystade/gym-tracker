@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { SetsStore } from '../state/useSets';
 import type { SettingsStore } from '../state/useSettings';
 import { byOrderDone, lastSession, sameExercise } from '../domain/stats';
-import { estimateRir, isTest, isTraining, isWorking, nextTarget, priorE1rm, rirOffset } from '../domain/progression';
+import { countsAsSet, estimateRir, isTest, isWorking, nextTarget, priorE1rm, rirOffset } from '../domain/progression';
 import { ladderOf } from '../domain/learn/ladder';
 import { prToast, records } from '../domain/records';
 import { fmtDay, fmtSet, fmtWeight, plural } from '../domain/format';
@@ -44,11 +44,11 @@ export const targetLine = (sug: ReturnType<typeof suggest>) => `${TARGET_LEAD[su
     : sug.perSet ? `${sug.perSet.join(' · ')}${sug.unit}` : `${sug.sets} × ${sug.reps}${sug.unit}${sug.kind !== 'maxed' ? '+' : ''}`}${fmtLoad(sug.weight)}`;
 
 /**
- * A folded card's count against the plan, and whether the lift is done: its working sets less any test (owner, 2026-10-23: a
- * test and 2 working sets folded as 3/3).
+ * A folded card's count against the plan, and whether the lift is done: its working sets, a test only from 5 reps (owner,
+ * 2026-10-23: a test single and 2 working sets folded as 3/3; 2026-11-30: a test of 5+ reps is one of the sets).
  */
 export function foldCount(sets: readonly SetEntry[], plannedSets: number | null | undefined): { complete: boolean; count: string } {
-  const n = sets.filter(isTraining).length, any = sets.filter(isWorking).length;
+  const n = sets.filter(countsAsSet).length, any = sets.filter(isWorking).length;
   const complete = plannedSets != null && plannedSets > 0 && n >= plannedSets;
   return { complete, count: complete ? `${n}/${plannedSets} sets ✓` : plannedSets ? `${n}/${plannedSets} sets` : any ? plural(any, 'set') : 'Not started' };
 }
@@ -63,7 +63,7 @@ export function ExerciseCard({ plannedMinutes, ...p }: CardProps) {
 }
 
 function LiftCard({ exercise, date, today: realToday = date, store, settings, onOpen, plannedSets = null, gym, plates = PLATE_SIZES, openReq = null, who, swappedFrom, left = [], onGo,
-  supersetWith, onNotSuperset, partnerReady = false, switchAfter, roundAfter, onSwitch, aside, restDelta, light = false, completesPlan, onPlanDone, plannedOf, onLiftAfter, onTouch, onRemove }: {
+  supersetWith, onNotSuperset, partnerReady = false, switchAfter, roundAfter, onSwitch, aside, restDelta, light = false, completesPlan, onPlanDone, plannedOf, onLiftAfter, onTouch, onDone }: {
   exercise: string; date: string; today?: string; store: SetsStore; settings: SettingsStore; onOpen: (name: string) => void; plannedSets?: number | null; gym?: string;
   /** The plate sizes at this gym, for the per-side line. */
   plates?: readonly number[];
@@ -98,8 +98,11 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   onLiftAfter?: (entries: SetEntry[]) => string | undefined;
   /** A tap anywhere on the card: he's on this lift. */
   onTouch?: () => void;
-  /** Item 8: takes the lift off today (its sets with it); its × beside the fold chevron. */
-  onRemove?: () => void;
+  /**
+   * Done with the lift for today (owner, 2026-11-30), its ✓ beside the fold chevron: the card folds here, and Today skips its
+   * planned sets still to do. Nothing is deleted (a swipe does that, and asks first).
+   */
+  onDone?: () => void;
 }) {
   const [editing, setEditing] = useState<SetEntry | null>(null);
   // Folded or open as the user last chose: true folded, false open; null, automatic: folded once the plan's sets are done.
@@ -161,7 +164,14 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   const pts = today.reduce((a, s) => a + setPoints(s), 0);
   // The sets the next one is aimed from: a test is strength, not a set to repeat (owner, 2026-10-23).
   const training = working.filter((x) => !isTest(x));
-  const pulley: Flag[] = (latest(today) ?? last?.sets.find(isWorking))?.flags.includes('double_pulley') ? ['double_pulley'] : [];
+  // Which of the plan's sets is next: the sets that count (a test of 5+ reps among them), not only those aimed from.
+  const counted = working.filter(countsAsSet).length;
+  // Tags that carry to the next set: 2× pulley from the last set (today's, else last time's); No spot only from today's last set
+  // of this lift (owner, 2026-11-30: the same day only, never from an earlier session).
+  const pulley: Flag[] = [
+    ...((latest(today) ?? last?.sets.find(isWorking))?.flags.includes('double_pulley') ? ['double_pulley' as const] : []),
+    ...(latest(today)?.flags.includes('no_spot') ? ['no_spot' as const] : []),
+  ];
   // With nothing to go on, a lift that needs gear starts empty: a prefilled 0 would log a weighted lift as bodyweight.
   // Each set has its own rep target (owner, 2026-10-19): the next working set's, while the weight is the target's.
   const aim = (i: number, weight: number | null | undefined): number | undefined =>
@@ -205,7 +215,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
     // In a light week a working set is marked light (item 06): stopped short on purpose, so nothing reads it as his best.
     if (light && !rest.flags.includes('warmup') && !rest.flags.includes('light')) rest.flags = [...rest.flags, 'light'];
     // A time for a late set is on the day being logged to.
-    const e = await store.add({ date, exercise, ...rest, gym, ...(at !== undefined && { at: at ? new Date(`${date}T${at}:00`) : null }), target: { weight: sug.weight, reps: aim(training.length, sug.weight) ?? sug.reps, sets: sug.sets } });
+    const e = await store.add({ date, exercise, ...rest, gym, ...(at !== undefined && { at: at ? new Date(`${date}T${at}:00`) : null }), target: { weight: sug.weight, reps: aim(counted, sug.weight) ?? sug.reps, sets: sug.sets } });
     if (!e) return false;
     const n = setPoints(e);
     if (n > 0) setRise({ id: e.id, n });
@@ -315,9 +325,9 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
         <button type="button" className="mini icon card-fold" aria-expanded="true" aria-label={`Fold ${exercise}`} onClick={() => { setEditing(null); setShut(true); }}>
           <Icon name="chev-down" size={22} sw={2} />
         </button>
-        {onRemove && (
-          <button type="button" className="mini icon card-remove" aria-label={`Remove ${exercise} from today`} onClick={onRemove}>
-            <Icon name="close" size={20} sw={2} />
+        {onDone && (
+          <button type="button" className="mini icon card-done" aria-label={`Done with ${exercise}`} onClick={() => { setEditing(null); setShut(true); onDone(); }}>
+            <Icon name="check" size={22} sw={2.25} />
           </button>
         )}
         {best?.set && <span className="muted">Best {fmtSet(best.set)} · e1RM {fmtWeight(Math.round(best.value))} lb</span>}

@@ -24,6 +24,8 @@ export interface SetFormValue { weight: number; reps: number | null; rir?: numbe
 /** The pain scale (owner, 2026-11-21): Tingle first, below Mild, logged and tracked but no pain to any plan (types.hurts). */
 const SEVERITY: [Severity, string][] = [[0, 'Tingle'], [1, 'Mild'], [2, 'Moderate'], [3, 'Sharp']];
 const cap = (r: string) => r[0].toUpperCase() + r.slice(1);
+/** Tags kept on the form for the lift's next set (owner: 2× pulley; 2026-11-30, No spot, the same day only: the card starts it from today's sets). */
+const CARRIED: readonly Flag[] = ['double_pulley', 'no_spot'];
 
 interface Draft { weight: string; reps: string; rir?: number; flags: Flag[]; note: string; region?: Region; severity?: Severity; at?: string; tags?: string[] }
 
@@ -93,8 +95,9 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
   const formId = useId();
   useEffect(() => markDirty(formId, dirty.current));
   useEffect(() => () => markDirty(formId, false), [formId]);
-  // Flags, pain, "Did this earlier?" and the note fold away; double_pulley persists between sets on purpose, so it doesn't hold the fold open.
-  const used = flags.filter((f) => f !== 'double_pulley' && BUILT_IN.some(([t]) => t === f));
+  // Flags, pain, "Did this earlier?" and the note fold away; 2× pulley and No spot carry between sets on purpose (CARRIED), so
+  // they don't hold the fold open.
+  const used = flags.filter((f) => !CARRIED.includes(f) && BUILT_IN.some(([t]) => t === f));
   const [moreOpen, setMoreOpen] = useState(() => used.length > 0 || tags.length > 0 || note !== '');
   const moreHint = [...BUILT_IN.filter(([f]) => used.includes(f)).map(([, l]) => l), ...tags, ...(note.trim() ? ['note'] : [])].join(', ');
   // A hidden built-in or a removed tag still shows on a set that has it, so it can be turned off.
@@ -180,7 +183,7 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
       // A warm-up or a test doesn't move the next set: back to what the card suggested before it (the next set, else the target).
       if (ok && keepDraft && fresh && (flags.includes('warmup') || flags.includes('test'))) { setWeight(initial.weight == null ? '' : String(initial.weight)); setReps(initial.reps == null ? '' : String(initial.reps)); }
       if (ok && timesSet) stopClock(clockKey);
-      if (ok) { setLoud(false); setAsked(null); setNote(''); setFlags((f) => f.filter((x) => x === 'double_pulley')); setTags([]); setEditTags(false); setRir(undefined); setRegion(likelyRegion(exercise)); setSeverity(1); setMoreOpen(false); }
+      if (ok) { setLoud(false); setAsked(null); setNote(''); setFlags((f) => f.filter((x) => CARRIED.includes(x))); setTags([]); setEditTags(false); setRir(undefined); setRegion(likelyRegion(exercise)); setSeverity(1); setMoreOpen(false); }
     } finally { busy.current = false; }
   }
 
