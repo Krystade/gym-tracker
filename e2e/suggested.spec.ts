@@ -71,6 +71,19 @@ test('no program: Today suggests a session from what the week is behind on; a ta
   await expect.poll(() => rows.count()).toBeLessThan(names.length);
   await card.getByRole('textbox', { name: 'Minutes' }).fill('45');
   await expect(rows).toHaveCount(names.length);
+  // By sets (round 69): switching keeps the list; 4 sets is two pairs; back to minutes, the 45-minute list again.
+  const total = async () => (await card.locator('.suggested-count').allInnerTexts()).reduce((a, t) => a + Number(t.split('/')[1]), 0);
+  const all = await total();
+  await expect(card.getByLabel('In the other unit')).toHaveText(`about ${all} sets`);
+  await card.getByRole('group', { name: 'Size by' }).getByRole('button', { name: 'Sets' }).click();
+  await expect(card.getByRole('textbox', { name: 'Sets' })).toHaveValue(String(all));
+  await expect(rows).toHaveCount(names.length);
+  await card.getByRole('textbox', { name: 'Sets' }).fill('4');
+  await expect.poll(total).toBe(4);
+  await fits(page);
+  await page.screenshot({ path: `${SHOTS}/1b-by-sets.png` });
+  await card.getByRole('group', { name: 'Size by' }).getByRole('button', { name: 'Minutes' }).click();
+  await expect(rows).toHaveCount(names.length);
 
   // A tap opens that lift's card; a set logged counts on the row, and the list holds still.
   await rows.first().getByRole('button').click();

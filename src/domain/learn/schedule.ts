@@ -1,7 +1,7 @@
 import { SESSION_CAP, weekStart, weeklyMuscleSets } from '../analytics';
 import { isCardioEntry } from '../cardio';
 import { MUSCLES, muscleVector, type Muscle } from '../muscles';
-import { cycleDone, nextDay, type Program, type Slot } from '../program';
+import { cycleDone, FLEX_NAME, nextDay, type Program, type Slot } from '../program';
 import { targetFor, type Profile, type Tier } from '../profile';
 import type { SetEntry } from '../types';
 import { BREAK_DAYS, LIGHT, LIGHT_DAYS, lightWeek, systemic } from './deload';
@@ -366,7 +366,7 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
   const stored = input.plans.find((x) => x.date === today);
   const sessions: PlanSession[] = p
     ? p.days.map((d, i) => ({ kind: 'program' as const, day: i, name: d.name, slots: d.slots }))
-    : input.quick?.length ? [{ kind: 'quick', day: null, name: 'Quick', slots: input.quick }] : [];
+    : input.quick?.length ? [{ kind: 'quick', day: null, name: FLEX_NAME, slots: input.quick }] : [];
   const all = sessions.map((_, i) => i);
   let left: number[] = [];
   let fixed: number | null = null;
@@ -375,7 +375,7 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
     left = all.filter((i) => !done.has(i));
     if (trained) {
       if (stored?.quick != null) {
-        sessions.push({ kind: 'quick', day: null, name: 'Quick', slots: stored.slots ?? [] });
+        sessions.push({ kind: 'quick', day: null, name: FLEX_NAME, slots: stored.slots ?? [] });
         fixed = sessions.length - 1;
       } else {
         const day = stored && stored.day < p.days.length ? stored.day : nextDay(p, input.plans, entries, today);

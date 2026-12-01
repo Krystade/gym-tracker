@@ -4,7 +4,7 @@ import type { BodyDay } from '../body';
 import { isCardio, isCardioEntry } from '../cardio';
 import { resolveLift } from '../lifts';
 import type { Muscle } from '../muscles';
-import { cycleDone, nextDay, type DayPlan, type Program, type Slot } from '../program';
+import { cycleDone, FLEX_NAME, nextDay, type DayPlan, type Program, type Slot } from '../program';
 import { perLog, learnable } from '../stats';
 import { hurts, type SetEntry } from '../types';
 import { aheadVar, READY, type Core, type Est } from './capacity';
@@ -282,7 +282,7 @@ export function candidatesOf(p: Program | null, plans: readonly DayPlan[], entri
     out.push({ kind: 'next', day: next, name: p.days[next].name, slots: dayOf(next, stored) });
     const done = doneThisCycle(p, plans, entries, today);
     p.days.forEach((d, i) => { if (i !== next && !done.has(i)) out.push({ kind: 'cycle', day: i, name: d.name, slots: dayOf(i) }); });
-  } else if (quick?.length) out.push({ kind: 'quick', day: null, name: 'Quick', slots: quick });
+  } else if (quick?.length) out.push({ kind: 'quick', day: null, name: FLEX_NAME, slots: quick });
   return out;
 }
 

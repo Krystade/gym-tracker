@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SetEntry } from './types';
 import { MUSCLES, muscleVector, type Muscle } from './muscles';
 import { defaultProfile, type Profile } from './profile';
-import { DEFAULT_PICK, fillScore, nextDay, quickDay, type DayPlan, type Program } from './program';
+import { DEFAULT_PICK, fillScore, nextDay, quickDay, rotationOf, type DayPlan, type Program } from './program';
 
 let seq = 0;
 const s = (date: string, exercise: string): SetEntry => ({
@@ -96,10 +96,11 @@ describe('quickDay fills the cheapest minimum first (owner, 2026-11-21)', () => 
     const [first] = quickDay(only({ Chest: 1, Quads: 2 }), log, MON, upTo(2));
     expect(trains(first.exercise, 'Chest')).toBe(true);
   });
-  it('keeps priority 3–4 to the low share while a priority 1–2 muscle is short', () => {
-    // Three priority 3s at 4 (cheaper per set than Chest's 12): 8 sets go to Chest; priority 3 waits.
+  it('priority 3 waits until priority 1 is half done, then gets its pair (the old low-share cap is gone)', () => {
+    // Three priority 3s at 4 (cheaper per set than Chest's 12): Chest to 6 of 12 first, then a priority 3 muscle's pair.
     const day = quickDay(only({ Chest: 1, Calves: 3, Abs: 3, Forearms: 3 }, { 3: [4, 6] }), allTrained(), THU, upTo(8));
-    expect(day.reduce((a, x) => a + (trains(x.exercise, 'Chest') ? x.sets : 0), 0)).toBe(8);
+    expect(day.reduce((a, x) => a + (trains(x.exercise, 'Chest') ? x.sets : 0), 0)).toBe(6);
+    expect(day.reduce((a, x) => a + (['Calves', 'Abs', 'Forearms'].some((m) => trains(x.exercise, m as Muscle)) ? x.sets : 0), 0)).toBe(2);
   });
 });
 
@@ -115,5 +116,75 @@ describe('fillScore', () => {
     expect(fillScore(1, 12, 6)).toBeGreaterThan(fillScore(2, 12, 6));
     // Half a set short still costs a pair.
     expect(fillScore(1, 12, 11.5)).toBe(fillScore(1, 12, 10));
+  });
+});
+
+// Round 69 (owner): priority 1 until each is at half its weekly minimum, then priority 2, 3, 4; then the fill as before.
+describe('quickDay: the tier cascade (round 69)', () => {
+  const THU = '2026-10-08';
+  const only = (t: Partial<Record<Muscle, 1 | 2 | 3 | 4>>, targets: Partial<Profile['targets']> = {}): Profile => {
+    const p = defaultProfile();
+    return { ...p, tiers: Object.fromEntries(MUSCLES.map((m) => [m, t[m] ?? 4])) as Profile['tiers'], targets: { ...p.targets, 1: [12, 20], 2: [10, 14], 3: [4, 6], ...targets } };
+  };
+  const sets = (date: string, ex: string, n: number) => Array.from({ length: n }, () => s(date, ex));
+  const setsFor = (day: { exercise: string; sets: number }[], m: Muscle) => day.reduce((a, x) => a + (trains(x.exercise, m) ? x.sets : 0), 0);
+  it('a priority 2 muscle at 0 waits while a priority 1 muscle is under half', () => {
+    // Before: the floor gave Side Delts (at 0) the second pair.
+    const day = quickDay(only({ Biceps: 1, 'Side Delts': 2 }), [], THU, upTo(4));
+    expect(setsFor(day, 'Biceps')).toBe(4);
+    expect(setsFor(day, 'Side Delts')).toBe(0);
+  });
+  it('once priority 1 is at half, priority 2 below half goes before priority 1 goes on', () => {
+    // Biceps 6 of 12 (half; 6 to go, cheaper per set), Side Delts 1 of 10: before, cheapest-first gave Biceps the pair.
+    const log = [...sets('2026-10-06', 'Cable Curl', 6), ...sets('2026-10-06', 'DB Lateral Raise', 1)];
+    const [first] = quickDay(only({ Biceps: 1, 'Side Delts': 2 }), log, THU, upTo(2));
+    expect(trains(first.exercise, 'Side Delts')).toBe(true);
+  });
+  it('every priority 1 muscle reaches half before any goes past it', () => {
+    // Biceps 4 of 12 (2 short of half), Triceps 0: Triceps to 6, Biceps to 6, and only then more of either.
+    const log = sets('2026-10-06', 'Cable Curl', 4);
+    const day = quickDay(only({ Biceps: 1, Triceps: 1 }), log, THU, upTo(8));
+    expect(setsFor(day, 'Triceps')).toBe(6);
+    expect(setsFor(day, 'Biceps')).toBe(2);
+  });
+  it('a priority 1 muscle the gym can’t train is passed over, not waited on', () => {
+    const available = new Set(['DB Lateral Raise', 'Cable Lateral Raise']);
+    const day = quickDay(only({ Biceps: 1, 'Side Delts': 2 }), [], THU, upTo(4), { available });
+    expect(setsFor(day, 'Side Delts')).toBe(4);
+  });
+  it('with every tier at half, the fill goes on as before: cheapest to finish first, any priority', () => {
+    // Biceps 6 of 12 (6 to go), Calves 2 of 4 (2 to go): both at half, so Calves' cheaper pair comes first.
+    const log = [...sets('2026-10-06', 'Cable Curl', 6), ...sets('2026-10-06', 'Seated Calf Raise', 2)];
+    const [first] = quickDay(only({ Biceps: 1, Calves: 3 }), log, THU, upTo(2));
+    expect(trains(first.exercise, 'Calves')).toBe(true);
+  });
+});
+
+// Round 69 (owner): each muscle rotates through the lifts he has done for it lately, least recently done first.
+describe('quickDay: lift variety (rotationOf)', () => {
+  const THU = '2026-10-08';
+  const biceps = (): Profile => ({ ...defaultProfile(), tiers: Object.fromEntries(MUSCLES.map((m) => [m, m === 'Biceps' ? 1 : 4])) as Profile['tiers'] });
+  const sets = (date: string, ex: string, n: number, over: Partial<SetEntry> = {}) => Array.from({ length: n }, () => ({ ...s(date, ex), ...over }));
+  // Cable Curl is the most logged; Incline DB Curl was done less recently; Hammer Curl only tried (3 sets).
+  const log = () => [...sets('2026-09-30', 'Cable Curl', 12), ...sets('2026-08-20', 'Incline DB Curl', 4), ...sets('2026-07-01', 'Hammer Curl', 3)];
+  it('the least recently done of his lifts first, not the most logged', () => {
+    expect(rotationOf('Biceps', log(), THU)).toEqual(['Incline DB Curl', 'Cable Curl']);
+    expect(quickDay(biceps(), log(), THU, upTo(2))[0].exercise).toBe('Incline DB Curl');
+  });
+  it('rotates: once it was done, the other one is next', () => {
+    const after = [...log(), ...sets('2026-10-07', 'Incline DB Curl', 4)];
+    expect(quickDay(biceps(), after, '2026-10-09', upTo(2))[0].exercise).toBe('Cable Curl');
+  });
+  it('leaves out a lift that hurt lately, one the gym can’t do, and one older than 180 days', () => {
+    const pain = [...log(), { ...s('2026-09-01', 'Incline DB Curl'), flags: ['pain' as const] }];
+    expect(rotationOf('Biceps', pain, THU)).toEqual(['Cable Curl']);
+    expect(rotationOf('Biceps', log(), THU, { available: new Set(['Cable Curl']) })).toEqual(['Cable Curl']);
+    const old = [...sets('2026-09-30', 'Cable Curl', 12), ...sets('2026-03-01', 'Incline DB Curl', 8)];
+    expect(rotationOf('Biceps', old, THU)).toEqual(['Cable Curl']);
+  });
+  it('warm-ups and today’s sets don’t count; the same answer every time', () => {
+    const warm = [...sets('2026-09-30', 'Cable Curl', 12), ...sets('2026-09-01', 'Incline DB Curl', 6, { flags: ['warmup'] }), ...sets(THU, 'Hammer Curl', 6)];
+    expect(rotationOf('Biceps', warm, THU)).toEqual(['Cable Curl']);
+    expect(quickDay(biceps(), log(), THU, upTo(4))).toEqual(quickDay(biceps(), log(), THU, upTo(4)));
   });
 });

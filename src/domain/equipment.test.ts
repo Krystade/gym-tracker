@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from './catalog';
-import { availableSet, canDo, EQUIPMENT, EQUIPMENT_GROUPS, GEAR_VERSION, gearOf, NEEDS, NEW_GEAR, unasked, type Gym } from './equipment';
+import { availableSet, canDo, EQUIPMENT, EQUIPMENT_GROUPS, GEAR_ADDED, GEAR_VERSION, gearOf, NEEDS, NEW_GEAR, unasked, type Gym } from './equipment';
 
 const gym = (equipment: Gym['equipment'], over: Partial<Gym> = {}): Gym => ({ id: 'g', name: 'G', equipment, exclude: [], include: [], ...over });
 
@@ -12,8 +12,8 @@ describe('equipment', () => {
     expect(canDo(gym(['dumbbells']), 'DB Curl')).toBe(true);
     expect(canDo(gym(['dumbbells']), 'Cable Curl')).toBe(false);
     expect(canDo(gym(['cable stack']), 'cable curl')).toBe(true);
-    expect(canDo(gym(['barbell']), 'Bench Press')).toBe(false);
-    expect(canDo(gym(['barbell', 'flat bench']), 'Bench Press')).toBe(true);
+    expect(canDo(gym(['barbell'], { gearVersion: GEAR_VERSION }), 'Bench Press')).toBe(false);
+    expect(canDo(gym(['barbell', 'bench press station']), 'Bench Press')).toBe(true);
     expect(canDo(gym([]), 'Plank')).toBe(true);
   });
   it('a deadlift needs a barbell', () => {
@@ -88,5 +88,38 @@ describe('gear added after a gym was set up (round 15)', () => {
   });
   it('a maybe never makes a lift available to the program builder', () => {
     expect([...availableSet(gym(['dumbbells']), ['EZ-Bar Curl', 'DB Curl'])]).toEqual(['DB Curl']);
+  });
+});
+
+describe('round 69: a bench press station and a sled', () => {
+  const v2 = (equipment: Gym['equipment']) => gym(equipment, { gearVersion: 2 });
+  const BENCHES = ['Bench Press', 'Incline Bench Press', 'Decline Bench Press', 'Close-Grip Bench Press', 'Wide-Grip Bench Press', 'Paused Bench Press'];
+  it('a gym checked against the round 15 list is asked only about the new gear', () => {
+    expect(GEAR_VERSION).toBe(3);
+    expect(unasked(v2(['barbell', 'flat bench']))).toEqual(GEAR_ADDED[3]);
+    expect(unasked(v2(['sled']))).toEqual(['bench press station']);
+    expect(unasked(gym([], { gearVersion: 3 }))).toEqual([]);
+  });
+  it('the barbell bench presses need the station: unknown until he answers, then there or not', () => {
+    const all = ['barbell', 'flat bench', 'incline bench', 'decline bench', 'squat rack', 'dumbbells'] as Gym['equipment'];
+    for (const b of BENCHES) {
+      expect(canDo(v2(all), b), b).toBeNull();
+      expect(canDo(gym(all, { gearVersion: 3 }), b), b).toBe(false);
+      expect(canDo(gym([...all, 'bench press station'], { gearVersion: 3 }), b), b).toBe(true);
+    }
+    // An incline bench press needs the incline bench too; the dumbbell and Smith presses never needed the station.
+    expect(canDo(gym(['barbell', 'bench press station'], { gearVersion: 3 }), 'Incline Bench Press')).toBe(false);
+    expect(canDo(gym(['dumbbells', 'flat bench'], { gearVersion: 3 }), 'Flat DB Press')).toBe(true);
+    expect(canDo(gym(['smith machine', 'flat bench'], { gearVersion: 3 }), 'Close-Grip Bench Press')).toBe(true);
+    // Unknown is never available, so the Flex day and the builder leave them out until then.
+    expect([...availableSet(v2(all), ['Bench Press', 'Flat DB Press'])]).toEqual(['Flat DB Press']);
+  });
+  it('a sled push needs a sled, and is a leg lift in the Free weights', () => {
+    expect(canDo(v2(['barbell']), 'Sled Push')).toBeNull();
+    expect(canDo(gym(['barbell'], { gearVersion: 3 }), 'Sled Push')).toBe(false);
+    expect(canDo(gym(['sled'], { gearVersion: 3 }), 'Prowler Push')).toBe(true);
+    expect(gearOf('Sled Push')).toBe('sled');
+    expect(EQUIPMENT_GROUPS.find(([g]) => g === 'Free weights')![1]).toContain('sled');
+    expect(EQUIPMENT_GROUPS.find(([g]) => g === 'Benches & stations')![1]).toContain('bench press station');
   });
 });

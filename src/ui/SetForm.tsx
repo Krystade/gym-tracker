@@ -5,6 +5,7 @@ import { clearDraft, getDraft, markDirty, saveDraft } from '../state/drafts';
 import { REGIONS, type Flag, type Region, type Severity } from '../domain/types';
 import { derivedFlags } from '../domain/buildSet';
 import { isHold, likelyRegion, painDefaults } from '../domain/care';
+import { repUnit } from '../domain/lifts';
 import { Stepper } from './Stepper';
 import { Icon } from './icons';
 import { BUILT_IN, type TagPrefs } from '../domain/tags';
@@ -111,7 +112,8 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
   useMinute(whenOpen && !!when?.max);
   const latest = whenOpen ? when?.max?.() ?? null : null;
   const tooLate = !!time && time !== time0 && latest != null && time > latest;
-  const unit = hold ? 'Seconds' : 'Reps';
+  // A lift whose reps are something else says so (a sled push's lengths).
+  const unit = hold ? 'Seconds' : repUnit(exercise).replace(/^./, (c) => c.toUpperCase());
   // Item 14: a lift whose load is the body takes help (an assisted machine, a band) as a weight below 0, and weight added above it.
   const body = !hold && bodyShare(exercise) != null;
   // Why Add set is off, said under the fields; a time later than now explains itself by the time field.

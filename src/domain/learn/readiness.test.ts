@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BodyDay } from '../body';
 import { resolveLift } from '../lifts';
 import type { Muscle } from '../muscles';
-import type { DayPlan, Program, Slot } from '../program';
+import { FLEX_NAME, type DayPlan, type Program, type Slot } from '../program';
 import type { SetEntry } from '../types';
 import { fitCore, READY } from './capacity';
 import { BREAK_DAYS } from './deload';
@@ -210,7 +210,7 @@ describe('learn/readiness: candidates', () => {
     const cs = candidatesOf(P, plans, day('2026-03-02'), '2026-03-04', [slot('Hammer Curl', 2)]);
     expect(cs.map((c) => [c.kind, c.day, c.name])).toEqual([['next', 1, 'Push'], ['cycle', 2, 'Pull']]);
     // Pair: no program, the quick day is the one candidate.
-    expect(candidatesOf(null, [], day('2026-03-02'), '2026-03-04', [slot('Hammer Curl', 2)]).map((c) => [c.kind, c.day, c.name])).toEqual([['quick', null, 'Quick']]);
+    expect(candidatesOf(null, [], day('2026-03-02'), '2026-03-04', [slot('Hammer Curl', 2)]).map((c) => [c.kind, c.day, c.name])).toEqual([['quick', null, FLEX_NAME]]);
     const opened = candidatesOf(P, [...plans, plan('2026-03-04', 2, { skips: ['DB Curl'], swaps: { 'Lat Pulldown': 'Seated Cable Row' } })], day('2026-03-02'), '2026-03-04', null);
     expect(opened[0]).toMatchObject({ kind: 'next', day: 2, slots: [slot('Seated Cable Row')] });
     expect(opened.map((c) => c.day)).toEqual([2, 1]);

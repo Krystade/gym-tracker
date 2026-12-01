@@ -28,7 +28,7 @@ const MOVE_OF: Record<string, Move> = {};
 const set = (move: Move, phrases: string) => { for (const p of phrases.split(',')) MOVE_OF[p.trim()] = move; };
 set('calf', 'seated calf raise, calf raise, calf press, calf extension, calf');
 set('other', 'neck curl, neck extension, neck flexion, tibialis raise, tib raise, tibialis, neck, external rotation, internal rotation, cuban press');
-set('Squat', 'leg press, pendulum squat, hack squat, belt squat, bulgarian split squat, isometric split squat, split squat, spanish squat, squat, lunge, stepup, sissy squat, wall sit');
+set('Squat', 'sled push, prowler, leg press, pendulum squat, hack squat, belt squat, bulgarian split squat, isometric split squat, split squat, spanish squat, squat, lunge, stepup, sissy squat, wall sit');
 set('extension', 'leg extension, knee extension, jm press, tate press, french press, triceps press, triceps extension, overhead extension, skullcrusher, pushdown, kickback, extension');
 set('curl', 'seated leg curl, lying leg curl, leg curl, hamstring curl, ham curl, nordic curl, nordic, glute ham raise, curl, wrist rotation, pronation, supination, finger curl, wrist curl, wrist extension, wrist roller');
 set('Hinge', 'stiff leg deadlift, romanian deadlift, deadlift, good morning, rack pull, back extension, hyperextension');
@@ -51,7 +51,7 @@ set('core', 'curl up, leg pull in, landmine rotation, side plank, reverse plank,
 const BARS = new Set<Equipment>(['barbell', 'ez bar', 'trap bar', 'landmine']);
 const CABLES = new Set<Equipment>(['cable stack', 'dual cable', 'lat pulldown']);
 const BODY = new Set<Equipment>(['pull-up bar', 'dip station', 'captain’s chair']);
-const BENCHES = new Set<Equipment>(['flat bench', 'incline bench', 'decline bench', 'preacher bench', 'back extension bench', 'hip thrust bench', 'squat rack']);
+const BENCHES = new Set<Equipment>(['bench press station', 'flat bench', 'incline bench', 'decline bench', 'preacher bench', 'back extension bench', 'hip thrust bench', 'squat rack']);
 /** Gear words in a name, read before the record's gear: "Cable Curl" is a cable lift whatever a curl usually needs. */
 const WORD_IMP: [string, Implement][] = [
   ['smith', 'smith'], ['landmine', 'barbell'], ['tbar', 'barbell'], ['trap bar', 'barbell'], ['ez', 'barbell'], ['kb', 'kettlebell'],

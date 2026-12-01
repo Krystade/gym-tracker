@@ -22,8 +22,15 @@ export interface Program { key: 'program'; days: ProgramDay[]; perSession: numbe
   short?: { why: 'tops' } | { why: 'lifts'; muscles: Muscle[] } }
 /** What happened to the program on one date: which day was run, and what was skipped or swapped. */
 /** `slots` is the day as planned when the session was logged, so later program edits don't rewrite history. */
-/** `quick`: a one-off Quick day built for this many minutes; its `slots` are the day, and it doesn't move the rotation. */
-export interface DayPlan { key: string; date: string; day: number; skips: string[]; swaps: Record<string, string>; slots?: Slot[]; quick?: number }
+/**
+ * `quick`: a one-off Flex day (FLEX_NAME) built for this many minutes; its `slots` are the day, and it doesn't move the rotation.
+ * `quickSets`: built to this many sets instead (round 69, owner); `quick` then holds the plan's own minutes, so what reads it as
+ * the day's minutes still can.
+ */
+export interface DayPlan { key: string; date: string; day: number; skips: string[]; swaps: Record<string, string>; slots?: Slot[]; quick?: number; quickSets?: number }
+
+/** The one-off day's name wherever the app shows it (round 69, owner: "Quick" became "Flex"; one place, so it can change again). */
+export const FLEX_NAME = 'Flex';
 
 export const MAX_SETS_PER_DAY = 4;
 /** Sets are allocated in pairs so no exercise is ever programmed for a single set. */
@@ -346,12 +353,57 @@ export function planToRecord(p: Program, plans: DayPlan[], entries: SetEntry[], 
   return day ? { ...base, day: p.days[base.day] ? base.day : 0, slots: structuredClone(day.slots) } : null;
 }
 
+/** How far back a lift counts as one of his for a muscle (rotationOf), and the working sets it takes in that time. */
+export const ROTATION_DAYS = 180;
+export const ROTATION_MIN_SETS = 4;
+/** As exerciseScores' penalty: a lift that hurt in this many days is out of the rotation. */
+const PAIN_DAYS = 120;
+
 /**
- * A one-off day that fits the time you have: a pair of sets at a time, against the calendar week so far (Monday on, the day's own
- * sets left out so the plan holds while you work through it), as the builder fills (owner, 2026-11-21): the minimums first, the
- * muscle cheapest to finish by priority first (fillScore), then toward the maximums the same way; ties to the one furthest behind,
- * then whatever was trained longest ago. As in the builder, priority 3–4 muscles get at most the profile's low share of the day's
- * sets while a priority 1–2 muscle is still below its maximum. `fits`: whether the slots fit the time.
+ * The lifts a Flex day rotates through for a muscle (round 69, owner): the ones he has done for it (trained directly) in the last
+ * ROTATION_DAYS, with at least ROTATION_MIN_SETS working sets there so a one-off try isn't "his" lift, that the gym can do and that
+ * haven't hurt in PAIN_DAYS, the least recently done first (ties: more sets, then the name). Only days before `date`, so the plan
+ * holds while he works through it. Spellings of one lift count as one, under the spelling he used last.
+ */
+export function rotationOf(m: Muscle, entries: SetEntry[], date: string, ctx: BuildContext = {}): string[] {
+  return rotationFrom(liftsLately(entries, date), m, ctx);
+}
+interface Lately { name: string; n: number; last: string; pain: boolean }
+/** Each lift's working sets in ROTATION_DAYS before `date`, the day it was last done (and its spelling then), and recent pain: one pass for every muscle. */
+function liftsLately(entries: SetEntry[], date: string): Lately[] {
+  const since = addDays(date, -ROTATION_DAYS), painSince = addDays(date, -PAIN_DAYS);
+  const by = new Map<string, Lately>();
+  for (const e of entries) {
+    // ROTATION_DAYS reaches further back than PAIN_DAYS: nothing older counts for either.
+    if (e.date >= date || e.date < since) continue;
+    const k = liftKey(e.exercise);
+    let x = by.get(k);
+    if (!x) by.set(k, (x = { name: e.exercise, n: 0, last: '', pain: false }));
+    if (!e.flags.includes('warmup') && hurts(e) && e.date >= painSince) x.pain = true;
+    if (isWorking(e)) { x.n++; if (e.date >= x.last) { x.last = e.date; x.name = e.exercise; } }
+  }
+  return [...by.values()];
+}
+const rotationFrom = (lately: Lately[], m: Muscle, ctx: BuildContext): string[] =>
+  lately.filter((x) => x.n >= ROTATION_MIN_SETS && !x.pain && muscleVector(x.name)?.[m] === 1 && (!ctx.available || ctx.available.has(x.name)))
+    .sort((a, b) => a.last.localeCompare(b.last) || b.n - a.n || a.name.localeCompare(b.name)).map((x) => x.name);
+
+/**
+ * A one-off Flex day (FLEX_NAME) that fits the time or sets you have: a pair of sets at a time, against the calendar week so far
+ * (Monday on, the day's own sets left out so the plan holds while you work through it). `fits`: whether the slots fit.
+ *
+ * Which muscle (round 69, owner): a tier cascade first. Until every priority 1 muscle with a minimum has half of it for the week
+ * (the week so far plus what this plan has added), only priority 1 muscles below half get pairs; then priority 2 the same way, then
+ * 3, then 4. Inside the open tier a muscle at 0 goes first (the floor, owner 2026-11-22), then the cheapest to finish (fillScore),
+ * ties to the one furthest behind, then whatever was trained longest ago. A muscle with no lift left here is passed over, so a tier
+ * the gym can't train never stalls the day. Once every tier is at half, the builder's fill (owner, 2026-11-21) goes on for all:
+ * the minimums, cheapest first, then toward the maximums the same way.
+ *
+ * The builder's cap on priority 3–4 (the profile's low share) isn't used here: the cascade is a stricter form of the same guard
+ * (no priority 3–4 pair at all until every priority 1–2 muscle is half done), and kept on top of it, the cap would hold a priority
+ * 3 muscle back from the half the cascade had just opened to it.
+ *
+ * Which lift: rotationOf (the lifts he does for it, least recently done first), then `candidates` as before.
  */
 export function quickDay(profile: Profile, entries: SetEntry[], date: string, fits: (slots: Slot[]) => boolean, ctx: BuildContext = {}): Slot[] {
   const monday = weekStart(date);
@@ -364,13 +416,19 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
       if (f > 0 && e.date > (last.get(m) ?? '')) last.set(m, e.date);
     }
   }
-  const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => [m, candidates(m, entries, date, ctx)]));
+  const lately = liftsLately(entries, date);
+  const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => {
+    const rot = rotationFrom(lately, m, ctx);
+    return [m, [...rot, ...candidates(m, entries, date, ctx).filter((c) => !rot.some((r) => sameExercise(r, c)))]];
+  }));
   const done = new Set<Muscle>(MUSCLES.filter((m) => !cands.get(m)!.length));
   const boundOf = (m: Muscle, bound: 0 | 1) => profile.targets[profile.tiers[m]][bound];
   const score = (m: Muscle, bound: 0 | 1) => fillScore(profile.tiers[m], boundOf(m, bound), achieved[m]);
   const lag = (m: Muscle, bound: 0 | 1) => behind(profile.tiers[m], boundOf(m, bound), achieved[m]);
-  const isLow = (m: Muscle) => profile.tiers[m] >= 3, share = profile.lowShare ?? DEFAULT_LOW_SHARE;
-  let low = 0, total = 0;
+  const order = (bound: 0 | 1) => (a: Muscle, b: Muscle) =>
+    score(b, bound) - score(a, bound) || lag(b, bound) - lag(a, bound) || (last.get(a) ?? '').localeCompare(last.get(b) ?? '');
+  /** Below half its weekly minimum: what the cascade fills. */
+  const underHalf = (m: Muscle) => boundOf(m, 0) > 0 && achieved[m] < boundOf(m, 0) / 2 - 1e-9;
   const day = new Map<string, number>();
   // Cardio at priority 1–2 that's behind for the week: its shortfall, 10–20 minutes, if it fits.
   const tier = cardioTierOf(profile), short = CARDIO_TARGETS[tier][0] - weeklyCardioMinutes(entries.filter((e) => e.date < date), weekStart(date));
@@ -381,18 +439,24 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
   const slots = () => [...lifts(), ...cardio];
   for (;;) {
     const open = MUSCLES.filter((m) => !done.has(m));
-    const capped = low + UNIT > share * (total + UNIT) && open.some((m) => !isLow(m) && score(m, 1) > 0);
-    const below = (bound: 0 | 1) => open.filter((m) => score(m, bound) > 0 && !(capped && isLow(m)))
-      .sort((a, b) => score(b, bound) - score(a, bound) || lag(b, bound) - lag(a, bound) || (last.get(a) ?? '').localeCompare(last.get(b) ?? ''));
-    // The floor first (atZero): a muscle at 0 of its minimum this week gets a pair today, if the day fits it.
-    const m = floorOf(below(0), (x) => profile.tiers[x], (x) => atZero(boundOf(x, 0), achieved[x])) ?? below(0)[0] ?? below(1)[0];
+    const tierOpen = ([1, 2, 3, 4] as Tier[]).find((t) => open.some((m) => profile.tiers[m] === t && underHalf(m)));
+    let m: Muscle | undefined;
+    if (tierOpen) {
+      const ms = open.filter((x) => profile.tiers[x] === tierOpen && underHalf(x)).sort(order(0));
+      m = floorOf(ms, (x) => profile.tiers[x], (x) => atZero(boundOf(x, 0), achieved[x])) ?? ms[0];
+    } else {
+      const below = (bound: 0 | 1) => open.filter((x) => score(x, bound) > 0).sort(order(bound));
+      m = below(0)[0] ?? below(1)[0];
+    }
     if (!m) break;
     const ex = cands.get(m)!.find((c) => (day.get(c) ?? 0) + UNIT <= MAX_SETS_PER_DAY);
     if (!ex) { done.add(m); continue; }
     day.set(ex, (day.get(ex) ?? 0) + UNIT);
     if (!fits(slots())) { day.set(ex, day.get(ex)! - UNIT); if (!day.get(ex)) day.delete(ex); break; }
-    total += UNIT; if (isLow(m)) low += UNIT;
     for (const [mm, f] of Object.entries(muscleVector(ex) ?? {}) as [Muscle, number][]) achieved[mm] += f * UNIT;
   }
   return [...lifts().sort((a, b) => bestTier(a.exercise, profile) - bestTier(b.exercise, profile) || b.sets - a.sets), ...cardio];
 }
+
+/** A day's size in sets, as a Flex day built to sets counts it: every lift set, and a cardio slot as 1 (its `sets`). */
+export const slotSets = (slots: readonly Slot[]): number => slots.reduce((a, s) => a + s.sets, 0);

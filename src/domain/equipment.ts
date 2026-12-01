@@ -12,12 +12,14 @@ export const EQUIPMENT = [
   'treadmill', 'stair climber', 'exercise bike', 'elliptical', 'landmine',
   // Round 15: gear the larger catalog needs. A gym set up before it counts it as not yet asked (see unasked).
   'ez bar', 'trap bar', 'kettlebells', 'glute-ham developer', 'hack squat', 'belt squat', 'hip thrust machine', 'reverse hyper machine',
+  // Round 69 (owner): a bench with uprights to rack a barbell (a flat bench alone can't hold one), and a push sled.
+  'bench press station', 'sled',
 ] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
 export const EQUIPMENT_GROUPS: [string, Equipment[]][] = [
-  ['Free weights', ['barbell', 'squat rack', 'plates', 'dumbbells', 'landmine', 'ez bar', 'trap bar', 'kettlebells']],
-  ['Benches & stations', ['flat bench', 'incline bench', 'decline bench', 'preacher bench', 'pull-up bar', 'dip station', 'captain’s chair', 'back extension bench', 'hip thrust bench', 'glute-ham developer']],
+  ['Free weights', ['barbell', 'squat rack', 'plates', 'dumbbells', 'landmine', 'ez bar', 'trap bar', 'kettlebells', 'sled']],
+  ['Benches & stations', ['bench press station', 'flat bench', 'incline bench', 'decline bench', 'preacher bench', 'pull-up bar', 'dip station', 'captain’s chair', 'back extension bench', 'hip thrust bench', 'glute-ham developer']],
   ['Cables', ['cable stack', 'dual cable', 'lat pulldown']],
   ['Machines', ['smith machine', 'leg press', 'pendulum squat', 'hack squat', 'belt squat', 'hip thrust machine', 'reverse hyper machine', 'leg extension', 'seated leg curl', 'lying leg curl', 'chest press machine', 'pec deck',
     'shoulder press machine', 'lateral raise machine', 'row machine', 'seated calf machine', 'standing calf machine', 'glute press',
@@ -33,11 +35,19 @@ export interface Gym { id: string; name: string; equipment: Equipment[]; exclude
   /** The plate sizes here (lb), for the per-side line; unset = plates.PLATE_SIZES, 35s included. */
   plates?: number[] }
 
-/** The gear list's version: 2 added NEW_GEAR (round 15). A gym without one predates it. */
-export const GEAR_VERSION = 2;
-export const NEW_GEAR: Equipment[] = ['ez bar', 'trap bar', 'kettlebells', 'glute-ham developer', 'hack squat', 'belt squat', 'hip thrust machine', 'reverse hyper machine'];
-/** Gear added since this gym was set up that it doesn't have ticked: not yet asked, so neither there nor missing. */
-export const unasked = (gym: Gym): Equipment[] => ((gym.gearVersion ?? 1) >= GEAR_VERSION ? [] : NEW_GEAR.filter((e) => !gym.equipment.includes(e)));
+/** The gear each version of the list added: 2 in round 15, 3 in round 69. A gym without a version predates them all. */
+export const GEAR_ADDED: Record<number, Equipment[]> = {
+  2: ['ez bar', 'trap bar', 'kettlebells', 'glute-ham developer', 'hack squat', 'belt squat', 'hip thrust machine', 'reverse hyper machine'],
+  3: ['bench press station', 'sled'],
+};
+const VERSIONS = Object.keys(GEAR_ADDED).map(Number).sort((a, b) => a - b);
+/** The gear list's version (see GEAR_ADDED). */
+export const GEAR_VERSION = VERSIONS[VERSIONS.length - 1];
+/** All gear added since the first list, in the order it was added. */
+export const NEW_GEAR: Equipment[] = VERSIONS.flatMap((v) => GEAR_ADDED[v]);
+/** Gear added since this gym was last checked that it doesn't have ticked: not yet asked, so neither there nor missing. */
+export const unasked = (gym: Gym): Equipment[] =>
+  VERSIONS.filter((v) => v > (gym.gearVersion ?? 1)).flatMap((v) => GEAR_ADDED[v]).filter((e) => !gym.equipment.includes(e));
 
 /** Every catalog lift → alternative gear sets; any one set, fully present, is enough. [[]] = nothing needed. */
 export const NEEDS: Record<string, Needs> = Object.fromEntries(LIFTS.flatMap((l) => (l.needs ? [[l.name, l.needs]] : [])));

@@ -2,12 +2,13 @@
 // knew without listing them. A change to any of these is a change to past weeks' volume, so it is made here by hand, on purpose.
 // Round 15 stage 2: nine of the twelve gained the gear their words name, and two presses their pattern; no muscles moved.
 // Stage 3: the twelve became catalog lifts or other names of one; the last three gained gear (dumbbells, a decline bench, none).
+// Round 69 (owner): the barbell bench presses need a bench press station (uprights for the bar), not a flat bench; no muscles moved.
 /** `listed`: in the picker's catalog. `gear`: gearOf's word. `iso`: the 10–15 rep default. */
 export interface Golden { name: string; listed: boolean; m: Record<string, number> | null; p: string | null; needs: string[][] | null; gear: string | null; iso: boolean }
 
 export const GOLDEN: Golden[] = [
-  {"name":"Bench Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","flat bench"]],"gear":"barbell","iso":false},
-  {"name":"Incline Bench Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","incline bench"]],"gear":"barbell","iso":false},
+  {"name":"Bench Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","bench press station"]],"gear":"barbell","iso":false},
+  {"name":"Incline Bench Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","incline bench","bench press station"]],"gear":"barbell","iso":false},
   {"name":"Smith Incline Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["smith machine","incline bench"]],"gear":"Smith machine","iso":false},
   {"name":"Smith Flat Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["smith machine","flat bench"]],"gear":"Smith machine","iso":false},
   {"name":"Incline DB Press","listed":true,"m":{"Chest":1,"Triceps":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["dumbbells","incline bench"]],"gear":"dumbbells","iso":false},
@@ -24,7 +25,7 @@ export const GOLDEN: Golden[] = [
   {"name":"Overhead Cable Extension","listed":true,"m":{"Triceps":1},"p":null,"needs":[["cable stack"]],"gear":"cable","iso":true},
   {"name":"Overhead DB Triceps Extension","listed":true,"m":{"Triceps":1},"p":null,"needs":[["dumbbells"]],"gear":"dumbbells","iso":true},
   {"name":"Skullcrusher","listed":true,"m":{"Triceps":1},"p":null,"needs":[["barbell","flat bench"],["dumbbells","flat bench"]],"gear":null,"iso":false},
-  {"name":"Close-Grip Bench Press","listed":true,"m":{"Triceps":1,"Chest":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","flat bench"],["smith machine","flat bench"]],"gear":null,"iso":false},
+  {"name":"Close-Grip Bench Press","listed":true,"m":{"Triceps":1,"Chest":0.5,"Front Delts":0.5},"p":"Horizontal press","needs":[["barbell","bench press station"],["smith machine","flat bench"]],"gear":null,"iso":false},
   {"name":"DB Kickback","listed":true,"m":{"Triceps":1},"p":null,"needs":[["dumbbells"]],"gear":"dumbbells","iso":true},
   {"name":"Cable Kickback","listed":true,"m":{"Glutes":1,"Hamstrings":0.5},"p":null,"needs":[["cable stack"]],"gear":"cable","iso":true},
   {"name":"Triceps Press Machine","listed":true,"m":{"Triceps":1},"p":null,"needs":[["triceps machine"]],"gear":"machine","iso":false},

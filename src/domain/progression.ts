@@ -53,7 +53,11 @@ export function defaultSettings(name: string, hold = isHold(name), goal: Trainin
   if (hold) return { key: settingsKey(name), repMin: HOLD_RANGE[0], repMax: HOLD_RANGE[1], increment: 5, rangeFrom: 'default' };
   const goalMoves = isBarbellCompound(name);
   if (goal === 'strength' && goalMoves) return { key: settingsKey(name), repMin: 5, repMax: 8, increment: 5, rangeFrom: 'strength' };
-  const iso = resolveLift(name).iso;
+  const r = resolveLift(name);
+  // A lift whose reps aren't reps (a sled push's lengths) has its own range.
+  const own = r.how !== 'built' && r.how !== 'none' ? r.lift?.reps : undefined;
+  if (own) return { key: settingsKey(name), repMin: own[0], repMax: own[1], increment: 5, rangeFrom: 'default' };
+  const iso = r.iso;
   return { key: settingsKey(name), repMin: iso ? 10 : 8, repMax: iso ? 15 : 12, increment: 5, rangeFrom: goalMoves ? 'size' : 'default' };
 }
 

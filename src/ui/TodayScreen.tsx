@@ -1,7 +1,7 @@
 import { platesOf } from '../domain/plates';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import type { Profile } from '../domain/profile';
-import { adherence, planToRecord, quickDay } from '../domain/program';
+import { adherence, FLEX_NAME, planToRecord, quickDay } from '../domain/program';
 import type { SetsStore } from '../state/useSets';
 import type { SettingsStore } from '../state/useSettings';
 import type { ProgramStore } from '../state/useProgram';
@@ -495,7 +495,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
           the summary takes its place once every planned set is done. The other cards come after it. */}
       {summary && (
         <FinishCard entries={store.entries} date={date} today={today} profile={profile} program={programs.program} plans={programs.plans} how={close.how} body={body.days} settings={settings} owner={owner}
-          planName={programs.program && plan ? (plan.quick != null ? 'Quick' : (programs.program.days[plan.day] ?? programs.program.days[0])?.name) : undefined} onMore={addMore}
+          planName={programs.program && plan ? (plan.quick != null ? FLEX_NAME : (programs.program.days[plan.day] ?? programs.program.days[0])?.name) : undefined} onMore={addMore}
           buddies={buddies} onOpenBuddies={onOpenBuddies} />
       )}
       {programs.program && plan && hasPlan && !summary && (

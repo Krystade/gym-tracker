@@ -2,7 +2,9 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { PairPlan } from '../domain/supersetPlan';
 import type { SetEntry } from '../domain/types';
 import { defaultSettings, isTraining } from '../domain/progression';
-import { nextDay, type DayPlan, type Program, type Slot } from '../domain/program';
+import { FLEX_NAME, nextDay, slotSets, type DayPlan, type Program, type Slot } from '../domain/program';
+import { repUnit } from '../domain/lifts';
+import { FlexHelp, FlexSize, flexValue, keptFlexUnit, type FlexUnit } from './FlexSize';
 import { sameExercise } from '../domain/stats';
 import { isHoldLift } from '../domain/care';
 import type { ProgramStore } from '../state/useProgram';
@@ -13,7 +15,6 @@ import { warmupCount } from '../domain/suggest';
 import { fmtLoad } from './SuggestionCard';
 import { cardioTarget } from '../domain/cardio';
 import { Icon } from './icons';
-import { Input } from './Field';
 
 const toMin = (s: number) => Math.round(s / 60);
 /**
@@ -71,7 +72,7 @@ const todoOf = (program: Program, plan: DayPlan) => daySlots(program, plan).filt
   .map((s) => ({ exercise: plan.swaps[s.exercise] ?? s.exercise, sets: s.sets, minutes: s.minutes }));
 
 /**
- * The day's δ for his knees (item 17, learn/rest restDelta): the plan's own minutes for a Quick day or a program built by
+ * The day's δ for his knees (item 17, learn/rest restDelta): the plan's own minutes for a Flex day or a program built by
  * minutes, else his usual session; raised only where the plan at his knees runs past it. The timer and the plan's length use it.
  */
 export function dayRestDelta(program: Program, plan: DayPlan, entries: SetEntry[], keptRest?: (exercise: string) => number | undefined): number {
@@ -81,7 +82,7 @@ export function dayRestDelta(program: Program, plan: DayPlan, entries: SetEntry[
     { warmups: (ex) => warmupCount(entries, ex, plan.date), kept: keptRest, overhead: paceBefore(entries, plan.date)?.overhead ?? 0 });
 }
 
-/** `buildQuick`: a one-off day of lifts that fits, for the Quick chip. `restDelta`: the day's (dayRestDelta). */
+/** `buildQuick`: a one-off day of lifts that fits, for the Flex chip (FLEX_NAME). `restDelta`: the day's (dayRestDelta). */
 export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit, onChange, onOpen, onSwap, buildQuick, loadFor, rangeFor, keptRest, restDelta: delta = DELTA, pairs = [], onSwapPair, onPairNotToday }: {
   /** Suggested supersets among today's lifts (domain/supersetPlan pairsFor), with Swap order and Not today. */
   pairs?: readonly PairPlan[]; onSwapPair?: (p: PairPlan) => void; onPairNotToday?: (p: PairPlan) => void;
@@ -99,8 +100,11 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
   restDelta?: number;
 }) {
   const quick = plan.quick != null;
-  const day = quick ? { name: 'Quick', slots: plan.slots ?? [] } : program.days[plan.day] ?? program.days[0];
-  const [minutes, setMinutes] = useState(String(plan.quick ?? program.minutes ?? 30));
+  const day = quick ? { name: FLEX_NAME, slots: plan.slots ?? [] } : program.days[plan.day] ?? program.days[0];
+  // Flex by minutes or by sets (round 69, owner): the day's own choice once built, else the last one made on this device.
+  const [unit, setUnit] = useState<FlexUnit>(() => (plan.quickSets != null ? 'sets' : plan.quick != null ? 'minutes' : keptFlexUnit()));
+  const [minutes, setMinutes] = useState(String(plan.quickSets == null ? plan.quick ?? program.minutes ?? 30 : program.minutes ?? 30));
+  const [setsAsked, setSetsAsked] = useState(String(plan.quickSets ?? Math.max(2, Math.floor(program.perSession / 2) * 2)));
   const doneOf = (ex: string) => entries.filter((e) => e.date === plan.date && sameExercise(e.exercise, ex) && doneEntry(e)).length;
   const title = past ? 'Plan' : 'Today’s plan';
   // Warm-up counts per lift, worked out once per log change.
@@ -115,14 +119,18 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
   // Quick: as many pairs of sets as fit the minutes at his own pace (learn/session sizing); under 2 timed days, at the timer's
   // rests (his knees where in use, at the plain δ).
   const size = useMemo(() => sizing(entries, plan.date, { warmups: warm, kept: keptRest, knee: kneePlan(entries, plan.date) ?? undefined }), [entries, plan.date, warm, keptRest]);
-  const pickQuick = (mins: number) => onChange({ ...plan, quick: mins, skips: [], swaps: {},
-    slots: buildQuick((slots) => size.seconds(slots) <= mins * 60) });
+  // By sets: as many pairs as fit that many sets (a cardio slot counts 1); `quick` then holds the day's own minutes.
+  const pickQuick = (u: FlexUnit, n: number) => {
+    const slots = buildQuick(u === 'minutes' ? (s) => size.seconds(s) <= n * 60 : (s) => slotSets(s) <= n);
+    onChange({ ...plan, skips: [], swaps: {}, slots, ...(u === 'minutes' ? { quick: n, quickSets: undefined } : { quick: Math.round(size.seconds(slots) / 60), quickSets: n }) });
+  };
+  const valueOf = (u: FlexUnit) => flexValue(u, u === 'minutes' ? minutes : setsAsked) ?? (u === 'minutes' ? 30 : 10);
   // A swapped-in lift's own range (a hold swapped for a lift counts seconds), as its card will show.
   const range = (slot: Slot, target: string) => {
     const hold = isHoldLift(target, entries);
     // The lift's range as its card will use it (its own, else the training goal's default); a slot's is what it was built with.
     const r = rangeFor?.(target, hold) ?? (target === slot.exercise ? slot : defaultSettings(target, hold));
-    return `${r.repMin}–${r.repMax}${hold ? ' s hold' : ' reps'}`;
+    return `${r.repMin}–${r.repMax}${hold ? ' s hold' : ` ${repUnit(target)}`}`;
   };
   const live = day.slots.filter((s) => !plan.skips.includes(s.exercise));
   const finished = live.filter((s) => doneOf(plan.swaps[s.exercise] ?? s.exercise) >= s.sets).length;
@@ -138,6 +146,13 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
     const mins = toMin(planSeconds(L));
     const more = [planHow(L), when].filter(Boolean);
     return <span className="plan-len" aria-label="Plan length">≈ {mins} min{more.length > 0 && <> <span className="plan-more">{more.map((x, i) => <span key={i}>{i > 0 && ' '}{x}</span>)}</span></>}</span>;
+  };
+  // Under the Flex stepper: the day in the other unit.
+  const flexHint = () => {
+    if (!day.slots.length) return null;
+    if (unit === 'minutes') return `about ${slotSets(day.slots)} sets`;
+    const L = sessionLengths(entries, plan.date, todoOf(program, plan), { warmups: warm, kept: keptRest, delta });
+    return `about ${toMin(planSeconds(L))} min ${L.pace ? 'at your pace' : 'at the timer’s rests'}`;
   };
   // Lift sets, as the Program screen counts a day (a cardio slot is minutes, not sets); how many are done once he's started.
   const liftSets = live.reduce((n, s) => n + (s.minutes == null ? s.sets : 0), 0);
@@ -194,13 +209,14 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
   };
   return (
     <section className="card plan" aria-label={title}>
-      <div className="plan-head">
+      <div className={`plan-head${quick && open ? ' flex-head' : ''}`}>
         <h2><button type="button" className="plan-toggle" aria-expanded={open} onClick={onToggle}>
           {/* "Today's plan" for a screen reader: the card's name, which the eye gets from where it sits. */}
           <span className="plan-title"><span className="sr-only">{title} · </span><b>{day.name}</b>
             {liftSets > 0 && <span className="plan-meta"> · {liftDone > 0 ? `${liftDone}/${liftSets}` : liftSets} sets</span>}
             {open ? <span className="plan-meta"> · {length()}</span> : <span className="plan-meta"> · {finished} of {live.length} done</span>}</span>
         </button></h2>
+        {quick && open && <FlexHelp />}
         {onEdit && <button type="button" className="plan-edit" aria-label="Edit plan" data-tour="program" onClick={onEdit}>Edit<Icon name="chev-right" size={18} sw={2} /></button>}
       </div>
 
@@ -210,17 +226,20 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
         {program.days.map((d, i) => (
           <button key={d.name} type="button" className="chip" aria-pressed={!quick && i === plan.day} onClick={() => onChange({ ...plan, day: i, skips: [], swaps: {}, slots: undefined, quick: undefined })}>{d.name}</button>
         ))}
-        <button type="button" className="chip" aria-pressed={quick} onClick={() => { if (!quick) pickQuick(Number(minutes) || 30); }}>Quick</button>
+        <button type="button" className="chip" aria-pressed={quick} onClick={() => { if (!quick) pickQuick(unit, valueOf(unit)); }}>{FLEX_NAME}</button>
       </div>
       {quick && (
-        <label className="quick-minutes">Minutes
-          <Input aria-label="Minutes" inputMode="numeric" value={minutes} onChange={(e) => {
-            setMinutes(e.target.value);
-            const n = Number(e.target.value);
-            if (Number.isInteger(n) && n >= 5 && n <= 180) pickQuick(n);
+        <FlexSize unit={unit} value={unit === 'minutes' ? minutes : setsAsked} hint={flexHint()}
+          onUnit={(u) => {
+            setUnit(u);
+            // To sets: the day as it stands, so switching alone changes nothing; to minutes: the minutes last asked.
+            if (u === 'sets') { const n = Math.max(2, slotSets(day.slots)); setSetsAsked(String(n)); pickQuick('sets', n); } else pickQuick('minutes', valueOf('minutes'));
+          }}
+          onValue={(v) => {
+            if (unit === 'minutes') setMinutes(v); else setSetsAsked(v);
+            const n = flexValue(unit, v);
+            if (n != null) pickQuick(unit, n);
           }} />
-          <span className="muted small">What your week is furthest behind on</span>
-        </label>
       )}
       {total > 0 && (
         <div className="sets-progress">

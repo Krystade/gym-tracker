@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG, COMMON, PATTERNS, PROGRAM_LIFTS, VARIATIONS } from './catalog';
 import { EQUIPMENT, gearOf, NEEDS } from './equipment';
-import { LIFTS, resolveLift, wordKey } from './lifts';
+import { LIFTS, repUnit, resolveLift, wordKey } from './lifts';
 import { GOLDEN, GOLDEN_VARIATIONS } from './lifts.golden';
 import { MUSCLES, muscleVector } from './muscles';
 import { PREFERENCE } from './program';
@@ -108,5 +108,19 @@ describe('resolveLift', () => {
     expect(CATALOG).not.toContain('Dips');
     expect(CATALOG).toContain('Forward-Lean Dips');
     expect(resolveLift('dips')).toMatchObject({ how: 'alias', needs: [['dip station']] });
+  });
+});
+
+describe('Sled Push (round 69)', () => {
+  it('a weight-loaded leg lift, logged as weight × push lengths, found by its other names', () => {
+    expect(muscleVector('Sled Push')).toEqual({ Quads: 1, Glutes: 0.5, Hamstrings: 0.5, Calves: 0.5 });
+    expect(resolveLift('prowler push')).toMatchObject({ how: 'alias', lift: { name: 'Sled Push' } });
+    expect(resolveLift('Heavy Sled Push')).toMatchObject({ how: 'built', m: { Quads: 1 }, needs: [['sled']] });
+    expect(COMMON).toContain('Sled Push');
+    expect(PROGRAM_LIFTS).not.toContain('Sled Push');
+    expect(repUnit('Sled Push')).toBe('lengths');
+    expect(repUnit('Bench Press')).toBe('reps');
+    expect(defaultSettings('Sled Push', false)).toMatchObject({ repMin: 2, repMax: 4 });
+    expect(PREFERENCE.Quads).not.toContain('Sled Push');
   });
 });

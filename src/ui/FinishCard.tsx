@@ -94,7 +94,7 @@ function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: {
 }
 
 /**
- * `how`: closed by Finish or by going quiet, or (null) only the plan done. `planName`: the day's (Day A, Quick). `onMore`: "Add more".
+ * `how`: closed by Finish or by going quiet, or (null) only the plan done. `planName`: the day's (Day A, Flex). `onMore`: "Add more".
  * `buddies`: Gym Buddies' start and spends, for what the day paid (none until read); `onOpenBuddies`: the summary's button.
  */
 export function FinishCard({ entries, date, today, profile, program, plans, planName, how, body, settings, owner, onMore, buddies, onOpenBuddies }: {

@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Browser, type Locator, type 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { addFriend, goto, openProgram } from './nav';
+import { FLEX_NAME } from '../src/domain/program';
 import { audit, check, clean, lines, notched, renderCheck, TOP } from './layout';
 import { deloadLog, SIM_LIFTS, simDay } from '../src/domain/learn/deloadSim.sample';
 import { simulateRecovery } from '../src/domain/learn/recoverySim.sample';
@@ -558,8 +559,8 @@ test('Today mid-session: big numbers, Details, a superset, the rest bar and its 
   const head = page.getByRole('button', { name: /^Today’s plan/ });
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   await check(page, info, found, 'today-plan');
-  // Quick: sized at his pace, and its header says so.
-  await page.getByRole('group', { name: 'Program day' }).getByRole('button', { name: 'Quick' }).click();
+  // Flex: sized at his pace, and its header says so.
+  await page.getByRole('group', { name: 'Program day' }).getByRole('button', { name: FLEX_NAME }).click();
   await expect(page.getByLabel('Plan length')).toContainText('at your pace');
   await check(page, info, found, 'today-quick');
   await page.getByRole('group', { name: 'Program day' }).getByRole('button', { name: 'Day A' }).click();

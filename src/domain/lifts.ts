@@ -23,7 +23,11 @@ export type Needs = Equipment[][];
  * before searching. `program`: one the program builder, swaps and rotation may offer unasked; any other lift enters a program
  * only once it's logged or added to the gym (round 15, owner). `timed`: a hold, logged in seconds, not reps (round 32).
  */
-export interface Lift { name: string; m: Vector | null; needs: Needs | null; p?: Pattern; iso?: true; aka?: string[]; common?: true; program?: true; timed?: true }
+export interface Lift { name: string; m: Vector | null; needs: Needs | null; p?: Pattern; iso?: true; aka?: string[]; common?: true; program?: true; timed?: true;
+  /** What one rep is, where it isn't a rep (round 69: a sled push's push length), for the reps field's label; plural, lower case. */
+  unit?: string;
+  /** Its default rep range, where neither 8–12 nor the isolation 10–15 fits (a sled push counts lengths). */
+  reps?: [number, number] }
 
 const PRESS: Vector = { Chest: 1, Triceps: 0.5, 'Front Delts': 0.5 };
 const OHP: Vector = { 'Front Delts': 1, Triceps: 0.5, 'Side Delts': 0.5 };
@@ -46,6 +50,7 @@ const UPRIGHT: Vector = { 'Side Delts': 1, Traps: 0.5 }, FACE: Vector = { 'Rear 
 const GLUTE: Vector = { Glutes: 1, Hamstrings: 0.5 }, BACK_EXT: Vector = { Erectors: 1, Glutes: 0.5, Hamstrings: 0.5 };
 const CHEST: Vector = { Chest: 1 }, QUADS: Vector = { Quads: 1 }, CALVES: Vector = { Calves: 1 }, F: Vector = { Forearms: 1 }, LATS: Vector = { Lats: 1 };
 const CARRY: Vector = { Forearms: 1, Traps: 0.5 }, OTHER: Vector = {};
+const SLED: Vector = { Quads: 1, Glutes: 0.5, Hamstrings: 0.5, Calves: 0.5 };
 
 const NOTHING: Needs = [[]];
 const one = (...alts: Equipment[]): Needs => alts.map((e) => [e]);
@@ -55,8 +60,8 @@ const TIMED = { timed: true } as const;
 /** The lifts the app listed before round 15, in their order: all common, and the program builder's pool. */
 const ORIGINAL: Lift[] = [
   // Chest
-  L('Bench Press', PRESS, [['barbell', 'flat bench']], { p: 'Horizontal press', aka: ['Flat Bench Press', 'Barbell Bench Press', 'Barbell Bench Press - Medium Grip', 'Bench Press - Powerlifting'] }),
-  L('Incline Bench Press', PRESS, [['barbell', 'incline bench']], { p: 'Horizontal press', aka: ['Incline Barbell Press'] }),
+  L('Bench Press', PRESS, [['barbell', 'bench press station']], { p: 'Horizontal press', aka: ['Flat Bench Press', 'Barbell Bench Press', 'Barbell Bench Press - Medium Grip', 'Bench Press - Powerlifting'] }),
+  L('Incline Bench Press', PRESS, [['barbell', 'incline bench', 'bench press station']], { p: 'Horizontal press', aka: ['Incline Barbell Press'] }),
   L('Smith Incline Press', PRESS, [['smith machine', 'incline bench']], { p: 'Horizontal press' }),
   L('Smith Flat Press', PRESS, [['smith machine', 'flat bench']], { p: 'Horizontal press', aka: ['Smith Bench Press', 'Smith Machine Bench Press'] }),
   L('Incline DB Press', PRESS, [['dumbbells', 'incline bench']], { p: 'Horizontal press', aka: ['Incline Dumbbell Bench With Palms Facing In'] }),
@@ -74,7 +79,7 @@ const ORIGINAL: Lift[] = [
   L('Overhead Cable Extension', T, one('cable stack'), { iso: true, aka: ['Triceps Overhead Extension with Rope'] }),
   L('Overhead DB Triceps Extension', T, one('dumbbells'), { iso: true, aka: ['Standing Dumbbell Triceps Extension', 'Seated Triceps Press'] }),
   L('Skullcrusher', T, [['barbell', 'flat bench'], ['dumbbells', 'flat bench']], { aka: ['Lying Triceps Extension'] }),
-  L('Close-Grip Bench Press', CLOSE, [['barbell', 'flat bench'], ['smith machine', 'flat bench']], { p: 'Horizontal press', aka: ['Close-Grip Barbell Bench Press'] }),
+  L('Close-Grip Bench Press', CLOSE, [['barbell', 'bench press station'], ['smith machine', 'flat bench']], { p: 'Horizontal press', aka: ['Close-Grip Barbell Bench Press'] }),
   L('DB Kickback', T, one('dumbbells'), { iso: true, aka: ['Triceps Kickback', 'Tricep Dumbbell Kickback'] }),
   L('Cable Kickback', { Glutes: 1, Hamstrings: 0.5 }, one('cable stack'), { iso: true, aka: ['Cable Glute Kickback', 'One-Legged Cable Kickback'] }),
   L('Triceps Press Machine', T, one('triceps machine')),
@@ -165,8 +170,8 @@ const ORIGINAL: Lift[] = [
 /** Added in round 15: names and tags only from free-exercise-db (Unlicense), plus modern lifts it lacks. */
 const ADDED: Lift[] = [
   // Chest
-  L('Decline Bench Press', PRESS, [['barbell', 'decline bench']], { p: 'Horizontal press', common: true, aka: ['Decline Barbell Bench Press'] }),
-  L('Wide-Grip Bench Press', PRESS, [['barbell', 'flat bench']], { p: 'Horizontal press', aka: ['Wide-Grip Barbell Bench Press'] }),
+  L('Decline Bench Press', PRESS, [['barbell', 'decline bench', 'bench press station']], { p: 'Horizontal press', common: true, aka: ['Decline Barbell Bench Press'] }),
+  L('Wide-Grip Bench Press', PRESS, [['barbell', 'bench press station']], { p: 'Horizontal press', aka: ['Wide-Grip Barbell Bench Press'] }),
   L('Floor Press', PRESS, one('barbell'), { p: 'Horizontal press', aka: ['Barbell Floor Press'] }),
   L('DB Floor Press', PRESS, one('dumbbells'), { p: 'Horizontal press' }),
   L('Decline DB Press', PRESS, [['dumbbells', 'decline bench']], { p: 'Horizontal press', aka: ['Decline Dumbbell Bench Press'] }),
@@ -336,6 +341,9 @@ const ADDED: Lift[] = [
   L('Barbell Calf Raise', CALVES, one('barbell'), { iso: true, aka: ['Standing Barbell Calf Raise'] }),
   L('Single-Leg Calf Raise', CALVES, NOTHING, { iso: true }),
   L('Tibialis Raise', OTHER, NOTHING, { iso: true, aka: ['Tib Raise'] }),
+  // Round 69 (owner): a lift, not cardio, logged as weight x push lengths. Against a 10RM back squat a 20-step sled push gave
+  // about the same quadriceps and hamstring EMG and 61 % more gastrocnemius (Maddigan, Button & Behm 2014, JSCR 28(12):3346).
+  L('Sled Push', SLED, one('sled'), { common: true, unit: 'lengths', reps: [2, 4], aka: ['Prowler Push', 'Sled Drive', 'Weighted Sled Push'] }),
   // Round 32: leg holds, in seconds.
   L('Wall Sit', QUADS, NOTHING, { ...TIMED, aka: ['Wall Squat', 'Wall Sit Hold'] }),
   L('Isometric Split Squat', { Quads: 1, Glutes: 0.5 }, NOTHING, { ...TIMED, aka: ['Split Squat Hold', 'Isometric Lunge'] }),
@@ -428,7 +436,9 @@ function found(ws: string[], t: string[]): boolean {
  * no word names it (several ways, or none needed). `machine`, `cable`: what those words mean for it. `bench`: the bench it's done
  * on with free weights. `rack`: with a barbell it needs a squat rack.
  */
-interface Base { m: Vector; p?: Pattern; iso?: true; gear?: Equipment; needs?: Needs; machine?: Equipment; cable?: Equipment; bench?: Equipment; rack?: true }
+interface Base { m: Vector; p?: Pattern; iso?: true; gear?: Equipment; needs?: Needs; machine?: Equipment; cable?: Equipment; bench?: Equipment; rack?: true;
+  /** A press off a bench: with a barbell it needs a bench press station (uprights to rack it), at the bench's angle (round 69). */
+  station?: true }
 
 const HP: Pattern = 'Horizontal press', HL: Pattern = 'Horizontal pull', VP: Pattern = 'Vertical press', VL: Pattern = 'Vertical pull';
 const CABLE = one('cable stack');
@@ -480,8 +490,8 @@ const BASES: [string, Base][] = [
   ['reverse hyper', { m: { Glutes: 1, Hamstrings: 0.5, Erectors: 0.5 }, iso: true, needs: one('reverse hyper machine'), machine: 'reverse hyper machine' }],
   ['back extension', { m: BACK_EXT, iso: true, needs: one('back extension bench') }], ['hyperextension', { m: BACK_EXT, iso: true, needs: one('back extension bench') }],
   // Chest.
-  ['bench press', { m: PRESS, p: HP, gear: 'barbell', bench: 'flat bench', machine: 'chest press machine' }],
-  ['chest press', { m: PRESS, p: HP, gear: 'chest press machine', bench: 'flat bench', machine: 'chest press machine' }],
+  ['bench press', { m: PRESS, p: HP, gear: 'barbell', bench: 'flat bench', machine: 'chest press machine', station: true }],
+  ['chest press', { m: PRESS, p: HP, gear: 'chest press machine', bench: 'flat bench', machine: 'chest press machine', station: true }],
   ['floor press', { m: PRESS, p: HP, gear: 'barbell' }],
   ['squeeze press', { m: PRESS, p: HP }], ['svend press', { m: CHEST, iso: true, needs: one('plates') }],
   ['pike pushup', { m: OHP, needs: NOTHING }], ['handstand pushup', { m: OHP, needs: NOTHING }], ['pushup', { m: PRESS, needs: NOTHING }],
@@ -521,6 +531,7 @@ const BASES: [string, Base][] = [
   ['curl up', { m: A, iso: true, needs: NOTHING }],
   ['curl', { m: B, iso: true, machine: 'biceps curl machine' }],
   ['farmer carry', { m: CARRY, needs: one('dumbbells') }], ['farmer walk', { m: CARRY, needs: one('dumbbells') }], ['farmer', { m: CARRY, needs: one('dumbbells') }],
+  ['sled push', { m: SLED, needs: one('sled') }], ['prowler', { m: SLED, needs: one('sled') }],
   ['suitcase carry', { m: { Forearms: 1, Abs: 0.5 }, needs: one('dumbbells') }], ['carry', { m: CARRY, needs: one('dumbbells') }],
   ['dead hang', { m: F, needs: one('pull-up bar') }], ['pinch', { m: F, needs: one('plates') }],
   // Round 32: hangs and holds.
@@ -561,8 +572,8 @@ const BASES: [string, Base][] = [
   ['crunch', { m: A, iso: true, needs: NOTHING, machine: 'ab crunch machine' }], ['situp', { m: A, iso: true, needs: NOTHING }],
   ['rotation', { m: A, iso: true, machine: 'torso rotation machine' }],
   // Last: single words that other phrases contain.
-  ['press', { m: PRESS, p: HP, machine: 'chest press machine' }],
-  ['bench', { m: PRESS, p: HP, gear: 'barbell', bench: 'flat bench' }],
+  ['press', { m: PRESS, p: HP, machine: 'chest press machine', station: true }],
+  ['bench', { m: PRESS, p: HP, gear: 'barbell', bench: 'flat bench', station: true }],
   ['extension', { m: T, iso: true }], ['lateral', { m: SD, iso: true, machine: 'lateral raise machine' }],
   ['glute', { m: GLUTE }], ['bridge', { m: GLUTE }], ['oblique', { m: A, iso: true }], ['ab', { m: A, iso: true, machine: 'ab crunch machine' }],
   ['abs', { m: A, iso: true, machine: 'ab crunch machine' }], ['core', { m: A }], ['neck', { m: OTHER, iso: true }], ['grip', { m: F }],
@@ -624,7 +635,9 @@ function gearFor(ws: string[], base: Base, gear: Equipment | undefined): Needs |
   if (FREE.has(tool)) {
     const bench: Equipment | undefined = has(ws, 'preacher') ? 'preacher bench' : has(ws, 'incline') ? 'incline bench' : has(ws, 'decline') ? 'decline bench'
       : has(ws, 'flat') || has(ws, 'bench') || has(ws, 'kneeling') ? 'flat bench' : base.bench;
-    if (bench) alt.push(bench);
+    // A barbell press off a bench is racked on uprights: a bench press station (round 69), and the angled bench where it is one.
+    if (bench && base.station && tool === 'barbell') alt.push(...(bench === 'flat bench' ? [] : [bench]), 'bench press station');
+    else if (bench) alt.push(bench);
     if (base.rack && tool === 'barbell') alt.push('squat rack');
   }
   return [alt];
@@ -699,6 +712,12 @@ export function setTimedLifts(names: Iterable<string>): void {
   for (const k of next) TIMED_OWN.add(k);
   factsVersion++;
 }
+/** What one rep of a lift is called, plural and lower case: "reps", or its record's own unit (a sled push's "lengths"). */
+export function repUnit(name: string): string {
+  const r = resolveLift(name);
+  return (r.how === 'catalog' || r.how === 'alias' || r.how === 'like') && r.lift?.unit ? r.lift.unit : 'reps';
+}
+
 /**
  * A hold, logged in seconds: the table's own record (by its name or another it goes by), or a lift he marked timed. A lift that
  * only works like a hold ("Works like…", for its muscles) still counts reps.
