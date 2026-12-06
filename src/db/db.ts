@@ -512,6 +512,11 @@ export async function putPhoto(meta: PhotoMeta, full: Blob, thumb: Blob): Promis
   const tx = (await dp).transaction(['photos', 'photoBlobs'], 'readwrite');
   await Promise.all([tx.objectStore('photos').put(meta), tx.objectStore('photoBlobs').put(f, `${meta.id}:full`), tx.objectStore('photoBlobs').put(t, `${meta.id}:thumb`), tx.done]);
 }
+/** Metas alone, the images untouched (an alignment, domain/photos Align): all in one go, or none. */
+export async function putPhotoMetas(metas: readonly PhotoMeta[]): Promise<void> {
+  const tx = (await db()).transaction('photos', 'readwrite');
+  await Promise.all([...metas.map((m) => tx.store.put(m)), tx.done]);
+}
 export async function deletePhoto(id: string): Promise<void> {
   const tx = (await db()).transaction(['photos', 'photoBlobs'], 'readwrite');
   await Promise.all([tx.objectStore('photos').delete(id), tx.objectStore('photoBlobs').delete(`${id}:full`), tx.objectStore('photoBlobs').delete(`${id}:thumb`), tx.done]);
@@ -708,7 +713,7 @@ export const putGyms = async (v: { gyms: Gym[]; active?: string }): Promise<void
 // Everything that belongs to one person. A profile's screens use these through boundDb, never the bare functions above.
 const PER_PROFILE = {
   getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, migrateSettingsOnce, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
-  getBody, putBody, putBodyMany, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync, getPhotoMetas, getPhotoBlob, putPhoto, deletePhoto, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, addTombstone, getAliases, putAliases, getCloudSeen, putCloudSeen,
+  getBody, putBody, putBodyMany, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync, getPhotoMetas, getPhotoBlob, putPhoto, putPhotoMetas, deletePhoto, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, addTombstone, getAliases, putAliases, getCloudSeen, putCloudSeen,
   getReplaced, putReplaced, deleteReplaced, pruneReplaced, getSyncSnapshot, applySynced, applySyncedMeta, getBin, restoreFromBin, mergeSyncedBin,
 };
 export type ProfileDb = typeof PER_PROFILE;

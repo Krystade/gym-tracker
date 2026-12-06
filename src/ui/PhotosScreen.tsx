@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useDb } from '../state/profileDb';
-import { comparePair, framedName, FRAMING_NAME, FRAMINGS, framingOf, framingsIn, photoDate, photoId, PHOTO_EVERY, POSES, shotDates, shotName, timeline, VARIANTS, weightNear, type Framing, type PhotoEvery, type PhotoMeta, type Shot } from '../domain/photos';
+import { ALIGN_GRID, ALIGN_OFF, alignOf, ASPECT, comparePair, framedName, FRAMING_NAME, FRAMINGS, framingOf, framingsIn, photoDate, photoId, PHOTO_EVERY, POSES, refOf, shotDates, shotName, timeline, VARIANTS, weightNear, type Align, type Framing, type PhotoEvery, type PhotoMeta, type Shot } from '../domain/photos';
 import { localDate } from '../domain/ids';
 import { trend } from '../domain/body';
 import { fmtDate, fmtDay, plural } from '../domain/format';
@@ -12,6 +12,8 @@ import { BackupNudge } from './BackupCard';
 import { decode, encode } from './photoImage';
 import { PhotoCapture } from './PhotoCapture';
 import { Img, PhotoCompare } from './PhotoCompare';
+import { PhotoAlign } from './PhotoAlign';
+import { autoAlignBlobs } from './photoMedia';
 import { activeProfileDb } from '../db/db';
 import { photoEvery, photoFraming, setPhotoEvery } from '../state/photoDay';
 import type { SetEntry } from '../domain/types';
@@ -75,6 +77,24 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
     void db.getPhotoBlob(open.id, 'full').then((b) => { if (live && b) setShareFile(new File([b], name, { type: 'image/jpeg' })); });
     return () => { live = false; };
   }, [open, photos.version]);
+  // Align (owner 2026-12-05): the sheet, from a photo's Align or from the line after a capture whose Auto found today's front
+  // photo sized off from last time's (`start`: what Auto found, laid on ready for Apply to set).
+  const [aligning, setAligning] = useState<{ id: string; start?: Align } | null>(null);
+  const [offBy, setOffBy] = useState<{ id: string; start: Align } | null>(null);
+  async function checkAlign(framing: Framing) {
+    const metas = await db.getPhotoMetas();
+    const m = metas.find((x) => x.id === photoId(localDate(new Date()), 'front', 'relaxed', framing)), ref = m && refOf(metas, m);
+    if (!m || !ref || m.align) return;
+    const [a, b] = await Promise.all([db.getPhotoBlob(m.id, 'full'), db.getPhotoBlob(ref.id, 'full')]);
+    if (!a || !b) return;
+    const found = await autoAlignBlobs(a, b, alignOf(ref), ASPECT[framing], ALIGN_GRID[framing]);
+    if (Math.abs(found.s - 1) > ALIGN_OFF) setOffBy({ id: m.id, start: found });
+  }
+  const off = offBy && photos.metas.find((m) => m.id === offBy.id && !m.align);
+  const sheet = aligning && <PhotoAlign photos={photos} id={aligning.id} start={aligning.start} onClose={(n) => {
+    setAligning(null);
+    if (n) (open ? setMsg : setCapMsg)(`Aligned ${plural(n, 'photo')}.`);
+  }} />;
   const points = trend(body.days);
   const weight = (d: string) => { const w = weightNear(d, points); return w == null ? null : `${w.toFixed(1)} lb`; };
 
@@ -96,12 +116,19 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
   const dates = shotDates(photos.metas, cmp, cmpF);
   const pair = pick && dates.includes(pick[0]) && dates.includes(pick[1]) ? pick : comparePair(photos.metas, cmp.pose, cmp.variant, cmpF);
 
-  if (open) return (
+  if (open) {
+    const cur = photos.metas.find((m) => m.id === open.id) ?? open; // its alignment as it is now
+    return (
     <>
       <button onClick={() => setOpen(null)}>‹ Photos</button>
       <h1>{shotName(open)} · {fmtDate(open.date)}</h1>
       <p className="muted">{framingOf(open) === 'upper' && 'Upper body · '}{weight(open.date) ? `Trend weight ${weight(open.date)}` : 'No weigh-in within 3 days'}</p>
-      <div className="photo-full"><Img id={open.id} kind="full" version={photos.version} label={alt(open)} /></div>
+      {/* Aligned, it's shown in its frame as everywhere else; as taken, whole. */}
+      <div className="photo-full">{cur.align
+        ? <div className={`photo-frame${framingOf(cur) === 'upper' ? ' upper' : ''}`}><Img id={open.id} kind="full" version={photos.version} label={alt(open)} align={cur.align} /></div>
+        : <Img id={open.id} kind="full" version={photos.version} label={alt(open)} />}</div>
+      {/* A row of its own: three across wraps Save to Photos at 375 px. */}
+      {refOf(photos.metas, cur) && <button className="wide" onClick={() => { setMsg(null); setAligning({ id: cur.id }); }}>Align</button>}
       <div className="form-actions">
         <button disabled={!shareFile} onClick={() => {
           // Called straight from the tap: the share sheet needs the user's gesture, so the file was read in advance.
@@ -111,14 +138,23 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
         <button className="danger" onClick={async () => { if (confirm(`Delete the ${shotName(open).toLowerCase()}${framingOf(open) === 'upper' ? ' upper body' : ''} photo for ${open.date}? This can’t be undone.`) && (await photos.remove(open.id))) setOpen(null); }}>Delete photo</button>
       </div>
       {msg && <p className="muted small" role="status">{msg}</p>}
+      {sheet}
     </>
-  );
+    );
+  }
 
   return (
     <>
       <button className="back" onClick={onBack}>{backLabel}</button>
       <h1>Progress photos</h1>
       {!held && <BackupNudge backup={backup} />}
+      {off && offBy && <div className="align-nudge" role="group" aria-label="Align today’s photos">
+        <p className="small"><b>Today’s photos look {offBy.start.s > 1 ? 'further away' : 'closer'} than last time.</b> Line them up so standing {offBy.start.s > 1 ? 'further back' : 'nearer'} doesn’t pass for a change.</p>
+        <div className="form-actions">
+          <button type="button" className="primary" onClick={() => setAligning({ id: off.id, start: offBy.start })}>Align them</button>
+          <button type="button" onClick={() => setOffBy(null)}>Not now</button>
+        </div>
+      </div>}
       <section className="card">
         <p className="muted small">Kept only on this phone, never uploaded or synced; the backup file under More › Backup is their one copy. Same spot, light and time of day each time.</p>
         <button type="button" className="primary wide" onClick={() => { setCapMsg(null); setCapturing(true); }}>Record the 6 poses</button>
@@ -128,7 +164,11 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
           {PHOTO_EVERY.map((n) => <button key={n} type="button" className="chip" aria-pressed={every === n} onClick={() => { setEveryNow(n); setPhotoEvery(owner, n); }}>{EVERY_LABEL[n]}</button>)}
         </div>
       </section>
-      {capturing && <PhotoCapture photos={photos} onClose={(n) => { setCapturing(false); if (n) { setCapMsg(`Saved ${plural(n, 'photo')} for today.`); setHeld(false); } }} />}
+      {capturing && <PhotoCapture photos={photos} onClose={(n) => {
+        setCapturing(false);
+        if (n) { setCapMsg(`Saved ${plural(n, 'photo')} for today.`); setHeld(false); void checkAlign(photoFraming(owner)).catch(() => { /* no line: Align is still on each photo */ }); }
+      }} />}
+      {sheet}
 
       <section className="card" aria-labelledby="one-h">
         <h2 id="one-h">One photo</h2>
@@ -172,7 +212,7 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
             <div className={`tl-row${tlF === 'upper' ? ' upper' : ''}`}>
               {g.photos.map((m) => (
                 <button key={m.id} className="tl-thumb" aria-label={alt(m)} onClick={() => { setMsg(null); setOpen(m); }}>
-                  <Img id={m.id} kind="thumb" version={photos.version} label={alt(m)} />
+                  <span className="tl-pic"><Img id={m.id} kind="thumb" version={photos.version} label={alt(m)} align={m.align} /></span>
                   <span className="small">{shotName(m)}</span>
                 </button>
               ))}

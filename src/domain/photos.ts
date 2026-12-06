@@ -11,7 +11,12 @@ export type Variant = (typeof VARIANTS)[number];
  */
 export const FRAMINGS = ['full', 'upper'] as const;
 export type Framing = (typeof FRAMINGS)[number];
-export interface PhotoMeta { id: string; date: string; pose: Pose; variant: Variant; framing?: Framing; width: number; height: number; addedAt: string }
+/**
+ * A photo's alignment (owner 2026-12-05): drawn `s` times its size about the frame's centre, then moved `x` of the frame's width
+ * and `y` of its height. Shown everywhere the photo is, never baked into the image; none is as taken.
+ */
+export interface Align { s: number; x: number; y: number }
+export interface PhotoMeta { id: string; date: string; pose: Pose; variant: Variant; framing?: Framing; width: number; height: number; addedAt: string; align?: Align }
 export const framingOf = (m: Pick<PhotoMeta, 'framing'>): Framing => m.framing ?? 'full';
 export const FRAMING_NAME: Record<Framing, string> = { full: 'Full body', upper: 'Upper body' };
 /**
@@ -154,6 +159,85 @@ export function bestMatch(frames: readonly { at: number; px: ArrayLike<number> }
   return best?.at ?? null;
 }
 
+// Align (owner 2026-12-05): each photo lined up over the one before it of its shot and framing, as that one is shown, so every
+// date chains back to the first set and a step nearer the mirror doesn't pass for growth.
+export const NO_ALIGN: Align = { s: 1, x: 0, y: 0 };
+export const alignOf = (m: Pick<PhotoMeta, 'align'>): Align => m.align ?? NO_ALIGN;
+/** How far a photo can be sized by hand, smallest to largest. */
+export const ALIGN_SCALE = [0.5, 2.5] as const;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** In range: the scale within ALIGN_SCALE, the move within a frame each way (past that the photo is off it). */
+export const clampAlign = (a: Align): Align => ({ s: clamp(a.s, ...ALIGN_SCALE), x: clamp(a.x, -1, 1), y: clamp(a.y, -1, 1) });
+/** As stored: none for as taken, so an untouched photo's meta stays as it always was. */
+export const storedAlign = (a: Align): Align | undefined => (Math.abs(a.s - 1) < 1e-3 && Math.abs(a.x) < 1e-4 && Math.abs(a.y) < 1e-4 ? undefined : a);
+/** What `m` is lined up over: the latest photo of its shot and framing from an earlier date. None: it's the first. */
+export function refOf(metas: readonly PhotoMeta[], m: PhotoMeta): PhotoMeta | null {
+  let best: PhotoMeta | null = null;
+  for (const x of metas) if (x.pose === m.pose && x.variant === m.variant && framingOf(x) === framingOf(m) && x.date < m.date && (!best || x.date > best.date)) best = x;
+  return best;
+}
+/** The alignment on an image filling its frame, about its centre (CSS's default origin): the % are of the image, so the frame. */
+export const alignCss = (a: Align): string => `translate(${+(a.x * 100).toFixed(3)}%, ${+(a.y * 100).toFixed(3)}%) scale(${+a.s.toFixed(4)})`;
+/** Where an image filling a `w`×`h` frame lands once aligned, from the frame's top left: a canvas's drawImage target, as alignCss. */
+export function alignBox(a: Align, w: number, h: number): { x: number; y: number; width: number; height: number } {
+  const width = w * a.s, height = h * a.s;
+  return { x: (w - width) / 2 + a.x * w, y: (h - height) / 2 + a.y * h, width, height };
+}
+/**
+ * A `w`×`h` grey grid as the frame shows it aligned by `a`: each cell read back through the alignment (bilinear), the photo's
+ * edge carried on past its sides (a wall goes on being a wall, where black would read as a shape). Into `out` when given.
+ */
+export function warp(src: ArrayLike<number>, w: number, h: number, a: Align, out = new Float32Array(w * h)): Float32Array {
+  for (let j = 0; j < h; j++) {
+    const fy = clamp((((j + 0.5) / h - 0.5 - a.y) / a.s + 0.5) * h - 0.5, 0, h - 1), y0 = Math.floor(fy), y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+    for (let i = 0; i < w; i++) {
+      const fx = clamp((((i + 0.5) / w - 0.5 - a.x) / a.s + 0.5) * w - 0.5, 0, w - 1), x0 = Math.floor(fx), x1 = Math.min(w - 1, x0 + 1), tx = fx - x0;
+      const top = src[y0 * w + x0] * (1 - tx) + src[y0 * w + x1] * tx, bot = src[y1 * w + x0] * (1 - tx) + src[y1 * w + x1] * tx;
+      out[j * w + i] = top * (1 - ty) + bot * ty;
+    }
+  }
+  return out;
+}
+/** A grey grid at half the size each way, each cell the mean of four. */
+function half(src: ArrayLike<number>, w: number, h: number): Float32Array {
+  const [hw, hh] = [w >> 1, h >> 1], out = new Float32Array(hw * hh);
+  for (let j = 0; j < hh; j++) for (let i = 0; i < hw; i++) {
+    const k = 2 * j * w + 2 * i;
+    out[j * hw + i] = (src[k] + src[k + 1] + src[k + w] + src[k + w + 1]) / 4;
+  }
+  return out;
+}
+/** The grid Auto compares at, width × height, each framing in its own shape (3:4, about 53:45). */
+export const ALIGN_GRID: Record<Framing, readonly [number, number]> = { full: [48, 64], upper: [64, 54] };
+/** Auto's sizes, smallest to largest: a photo from twice as near or far is past saving by sizing. */
+export const AUTO_SCALE = [0.6, 1.8] as const;
+/**
+ * Auto: the alignment that lays `photo` (as taken) most like `ref` (as shown, aligned), both `w`×`h` grey grids, by matchScore
+ * (brightness evened out, so a darker day still lines up). Every 0.03 of size and 0.04 of the frame's move up to 0.3 each way on
+ * a grid half the size; then the best few looked at closely, by 0.01, at full size.
+ */
+export function autoAlign(photo: ArrayLike<number>, ref: ArrayLike<number>, w: number, h: number): Align {
+  const [hw, hh] = [w >> 1, h >> 1], p2 = half(photo, w, h), r2 = half(ref, w, h), buf2 = new Float32Array(hw * hh);
+  const top: { a: Align; d: number }[] = [];
+  for (let si = 0; si <= Math.round((AUTO_SCALE[1] - AUTO_SCALE[0]) / 0.03); si++) {
+    const s = AUTO_SCALE[0] + si * 0.03;
+    for (let xi = -7; xi <= 7; xi++) for (let yi = -7; yi <= 7; yi++) {
+      const a = { s, x: xi * 0.04, y: yi * 0.04 }, d = matchScore(warp(p2, hw, hh, a, buf2), r2);
+      if (top.length < 5 || d < top[4].d) { top.push({ a, d }); top.sort((p, q) => p.d - q.d); top.length = Math.min(top.length, 5); }
+    }
+  }
+  const buf = new Float32Array(w * h);
+  let best = { a: NO_ALIGN, d: Infinity };
+  for (const { a: c } of top) for (let ds = -3; ds <= 3; ds++) for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
+    const a = { s: c.s + ds * 0.01, x: c.x + dx * 0.01, y: c.y + dy * 0.01 }, d = matchScore(warp(photo, w, h, a, buf), ref);
+    if (d < best.d) best = { a, d };
+  }
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return { s: r(best.a.s), x: r(best.a.x), y: r(best.a.y) };
+}
+/** Today's photos are off from last time by more than this much in size (Auto's): Photos says so and offers Align. */
+export const ALIGN_OFF = 0.05;
+
 export function timeline(metas: PhotoMeta[]): { date: string; photos: PhotoMeta[] }[] {
   const by = new Map<string, PhotoMeta[]>();
   for (const x of metas) by.set(x.date, [...(by.get(x.date) ?? []), x]);
@@ -204,6 +288,9 @@ export function videoType(supported: (type: string) => boolean): string | null {
  * of its 100), and the same line in upper body's frame.
  */
 export const CHIN: Record<Framing, number> = { full: 0.2, upper: (20 - UPPER_BOX[1]) / UPPER_BOX[3] };
+/** The chin line dragged on Compare (owner 2026-12-05), kept per shot and framing: within this share of the height, else CHIN. */
+export const CHIN_RANGE = [0.05, 0.9] as const;
+export const chinAt = (v: unknown, f: Framing): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, ...CHIN_RANGE) : CHIN[f]);
 
 /** Under a before and after: how far apart they are and the PRs set between, as "12 weeks apart · 3 PRs between". */
 export function apartLine(from: string, to: string, prs: number): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
+import { alignBox, alignCss, alignOf, autoAlign, chinAt, clampAlign, NO_ALIGN, refOf, storedAlign, warp, type Align, apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
 
 const m = (date: string, pose: Pose, variant: Variant = 'relaxed', framing?: Framing): PhotoMeta =>
   ({ id: photoId(date, pose, variant, framing), date, pose, variant, ...(framing && { framing }), width: 900, height: 1600, addedAt: `${date}T08:00:00Z` });
@@ -231,5 +231,80 @@ describe('ghost strength, Auto’s ticks and the best match', () => {
     expect(g[0]).toBeCloseTo(255, 3);
     expect(g[1]).toBe(0);
     expect(g[2]).toBeCloseTo(76.245, 3);
+  });
+});
+
+describe('align', () => {
+  /** A figure drawn into a `w`×`h` grey grid (4×4 samples a cell) as the frame shows it aligned by `a`: head, torso and legs. */
+  const figure = (a: Align, w = 48, h = 64, gain = 1) => {
+    const inside = (u: number, v: number) => {
+      const [x, y] = [(u - 0.5 - a.x) / a.s + 0.5, (v - 0.5 - a.y) / a.s + 0.5]; // back to the figure's own frame
+      return (x - 0.5) ** 2 + ((y - 0.15) * 4 / 3) ** 2 < 0.075 ** 2 || (Math.abs(x - 0.5) < 0.14 && y > 0.24 && y < 0.58)
+        || (y >= 0.58 && y < 0.92 && Math.abs(Math.abs(x - 0.5) - 0.07) < 0.045);
+    };
+    const out = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      let n = 0;
+      for (let p = 0; p < 4; p++) for (let q = 0; q < 4; q++) n += +inside((i + (p + 0.5) / 4) / w, (j + (q + 0.5) / 4) / h);
+      out[j * w + i] = gain * (60 + (n / 16) * 150);
+    }
+    return out;
+  };
+
+  it('Auto finds a photo from further away, sized and moved, and the same in a darker room', () => {
+    const ref = figure(NO_ALIGN), truth = { s: 1.3, x: 0.06, y: -0.05 };
+    // From further away: the figure 1/1.3 the size and off-centre, so aligning it by `truth` lays it back over ref.
+    const far = figure({ s: 1 / truth.s, x: -truth.x / truth.s, y: -truth.y / truth.s });
+    for (const photo of [far, far.map((v) => v * 0.55)]) {
+      const a = autoAlign(photo, ref, 48, 64);
+      expect(Math.abs(a.s - truth.s)).toBeLessThan(0.04);
+      expect(Math.abs(a.x - truth.x)).toBeLessThan(0.02);
+      expect(Math.abs(a.y - truth.y)).toBeLessThan(0.02);
+    }
+    const same = autoAlign(ref, ref, 48, 64);
+    expect([Math.abs(same.s - 1), Math.abs(same.x), Math.abs(same.y)].every((d) => d < 0.015)).toBe(true);
+    // Upper body's grid is wider than tall: the same search over it.
+    const up = autoAlign(figure({ s: 0.8, x: 0, y: 0 }, 64, 54), figure(NO_ALIGN, 64, 54), 64, 54);
+    expect(Math.abs(up.s - 1.25)).toBeLessThan(0.04);
+  });
+
+  it('warp lays a grid out as the alignment says, and as alignBox and alignCss draw it', () => {
+    const w = 10, h = 10, src = new Float32Array(w * h);
+    src[2 * w + 2] = 100; // one bright cell, its centre at (0.25, 0.25) of the frame
+    expect(warp(src, w, h, NO_ALIGN).every((v, i) => Math.abs(v - src[i]) < 1e-6)).toBe(true);
+    // Doubled about the centre: (0.25, 0.25) goes to (0, 0); moved 0.3 right and 0.4 down: (0.3, 0.4), cell (2.5, 3.5).
+    const out = warp(src, w, h, { s: 2, x: 0.3, y: 0.4 });
+    const peak = out.indexOf(Math.max(...out));
+    expect([peak % w, Math.floor(peak / w)]).toEqual([2, 3]);
+    // The canvas's target puts the photo's top left at the same place: the frame's (0, 0) scaled about its centre, then moved.
+    expect(alignBox({ s: 2, x: 0.3, y: 0.4 }, 100, 200)).toEqual({ x: -50 + 30, y: -100 + 80, width: 200, height: 400 });
+    expect(alignBox(NO_ALIGN, 75, 100)).toEqual({ x: 0, y: 0, width: 75, height: 100 });
+    expect(alignCss({ s: 2, x: 0.3, y: -0.125 })).toBe('translate(30%, -12.5%) scale(2)');
+    expect(alignCss(NO_ALIGN)).toBe('translate(0%, 0%) scale(1)');
+  });
+
+  it('a photo is lined up over the latest earlier one of its shot and framing; nothing for the first', () => {
+    const metas = [m('2026-08-01', 'front'), m('2026-09-01', 'front'), m('2026-09-01', 'side'), up('2026-09-10', 'front'), m('2026-10-01', 'front', 'flexed'), m('2026-10-01', 'front')];
+    expect(refOf(metas, metas[5])?.id).toBe('2026-09-01:front:relaxed');
+    expect(refOf(metas, metas[0])).toBeNull();
+    expect(refOf(metas, metas[3])).toBeNull(); // upper body isn't lined up over full
+    expect(refOf(metas, metas[4])).toBeNull(); // nor flexed over relaxed
+  });
+
+  it('kept in range, stored only when it moves the photo, and none reads as taken', () => {
+    expect(clampAlign({ s: 9, x: -3, y: 0.2 })).toEqual({ s: 2.5, x: -1, y: 0.2 });
+    expect(clampAlign({ s: 0.1, x: 0, y: 0 }).s).toBe(0.5);
+    expect(storedAlign({ s: 1, x: 0, y: 0 })).toBeUndefined();
+    expect(storedAlign({ s: 1, x: 0.01, y: 0 })).toEqual({ s: 1, x: 0.01, y: 0 });
+    expect(alignOf(m('2026-08-01', 'front'))).toEqual(NO_ALIGN);
+  });
+
+  it('the chin line: a dragged one within range, else the old fixed one', () => {
+    expect(chinAt(undefined, 'full')).toBe(CHIN.full);
+    expect(chinAt('0.3', 'upper')).toBe(CHIN.upper);
+    expect(chinAt(0.31, 'full')).toBe(0.31);
+    expect(chinAt(0, 'full')).toBe(0.05);
+    expect(chinAt(1, 'full')).toBe(0.9);
+    expect(chinAt(NaN, 'full')).toBe(CHIN.full);
   });
 });

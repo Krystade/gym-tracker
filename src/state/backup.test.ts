@@ -126,6 +126,22 @@ describe('the backup file', () => {
     expect('backup' in r && [r.backup.photos.map((x) => x.meta.id), r.skipped]).toEqual([[full.id, upper.id], 3]);
   });
 
+  it('a photo’s alignment rides in the file and comes back; one that doesn’t read is let go and the photo kept', async () => {
+    const mine = boundDb('main'), empty = boundDb('p2');
+    const lined: PhotoMeta = { ...photo('2026-11-20', 'front'), align: { s: 1.12, x: -0.03, y: 0.015 } };
+    await mine.putPhoto(lined, new Blob([bytes(1)], { type: 'image/jpeg' }), new Blob([bytes(2)], { type: 'image/jpeg' }));
+    await mine.putPhoto(photo('2026-11-27', 'front'), new Blob([bytes(3)], { type: 'image/jpeg' }), new Blob([bytes(4)], { type: 'image/jpeg' }));
+    // Aligned after it was taken: the meta alone, the images as they were.
+    await mine.putPhotoMetas([{ ...photo('2026-11-27', 'front'), align: { s: 0.9, x: 0, y: 0 } }]);
+    const { backup } = await fileOf(mine);
+    expect(await restoreBackup(empty, backup, 0, NOW)).toMatchObject({ photos: 2, skipped: 0 });
+    expect(await contents(empty)).toEqual(await contents(mine));
+    expect((await empty.getPhotoMetas()).map((m) => m.align)).toEqual([lined.align, { s: 0.9, x: 0, y: 0 }]);
+    const [p] = backup.photos;
+    const bad = parseBackup(JSON.stringify({ ...backup, photos: [{ ...p, meta: { ...p.meta, align: { s: 'big', x: 0, y: 0 } } }, { ...p, meta: { ...p.meta, id: '2026-11-21:front:relaxed', date: '2026-11-21', align: { s: 40, x: 0, y: 0 } } }] }));
+    expect('backup' in bad && [bad.backup.photos.map((x) => x.meta.align), bad.skipped]).toEqual([[undefined, { s: 2.5, x: 0, y: 0 }], 0]);
+  });
+
   it('nudges at 3 photos added since the last backup (or ever, with none), and again 3 after Not now', () => {
     const metas = [20, 21, 22, 23].map((d) => photo(`2026-10-${d}`, 'front'));
     expect(backupDue(metas.slice(0, 2), null)).toBe(false);

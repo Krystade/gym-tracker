@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ASPECT, AUTO_DEFAULT, AUTO_DELAYS, bestMatch, coverCrop, dueTick, FRAMING_NAME, FRAMINGS, GHOST_DEFAULT, GHOST_STRENGTHS, grey, lastOf, lightVs, MATCH_GRID, matchTimes, meanLuma, nextGhost, photoId, POSES, seeds, shotIndex, shotName, SHOTS, VARIANTS, type AutoDelay, type Framing, type GhostStrength, type Shot } from '../domain/photos';
+import { alignCss, alignOf, warp, type Align, ASPECT, AUTO_DEFAULT, AUTO_DELAYS, bestMatch, coverCrop, dueTick, FRAMING_NAME, FRAMINGS, GHOST_DEFAULT, GHOST_STRENGTHS, grey, lastOf, lightVs, MATCH_GRID, matchTimes, meanLuma, nextGhost, photoId, POSES, seeds, shotIndex, shotName, SHOTS, VARIANTS, type AutoDelay, type Framing, type GhostStrength, type Shot } from '../domain/photos';
 import { localDate } from '../domain/ids';
 import { plural } from '../domain/format';
 import { activeProfileDb } from '../db/db';
@@ -70,7 +70,13 @@ interface Picked { take: number; at: number; full: Blob; thumb: Blob; width: num
  * A shot's ghost: its latest photo as an object URL, that photo's day, its brightness (domain/photos meanLuma), and its grey
  * grid for the best match (null: unreadable, so no best match).
  */
-interface Ghost { url: string; date: string; luma: number; px: Float32Array | null }
+interface Ghost { url: string; date: string; luma: number; px: Float32Array | null; align: Align }
+/**
+ * The ghost as that photo is shown (owner 2026-12-05: aligned, domain/photos Align), so he stands where the first set had him;
+ * mirrored after, with the preview. Inline, so it carries the mirror too (an inline transform beats the class's).
+ */
+const ghostStyle = (g: Ghost, strength: number, mirror: boolean): CSSProperties =>
+  ({ opacity: strength, transform: `${mirror ? 'scaleX(-1) ' : ''}${alignCss(g.align)}` });
 
 /** The light check's sample: small enough to read ten times a second, large enough for a mean. */
 const SAMPLE = [32, 24] as const;
@@ -225,7 +231,7 @@ function Scrub({ take, start, aspect, ghost, strength, onStrength, jump, onKeep 
         <div className="cap-frame">
           <video ref={v} muted playsInline preload="auto" />
           {/* Not mirrored: the recording isn't, and the ghost's photo was cut from one the same way (ui/capture.css). */}
-          {ghost && strength > 0 && <img className="cap-ghost" src={ghost.url} alt="" style={{ opacity: strength }} />}
+          {ghost && strength > 0 && <img className="cap-ghost" src={ghost.url} alt="" style={ghostStyle(ghost, strength, false)} />}
           {ghost && <GhostButton strength={strength} onChange={onStrength} />}
         </div>
       </div>
@@ -417,12 +423,12 @@ export function PhotoCapture({ photos, onClose }: { photos: PhotosStore; onClose
       try {
         const img = await createImageBitmap(b), a = ASPECT[framing];
         luma = lumaOf(img, img.width, img.height, a);
-        px = grey(pixelsOf(img, img.width, img.height, a, MATCH_GRID));
+        px = warp(grey(pixelsOf(img, img.width, img.height, a, MATCH_GRID)), MATCH_GRID[0], MATCH_GRID[1], alignOf(m)); // as it's shown
         img.close();
       } catch { /* no light check or best match for this one */ }
       const url = URL.createObjectURL(b);
       urls.current.push(url);
-      return [i, { url, date: m.date, luma, px }] as const;
+      return [i, { url, date: m.date, luma, px, align: alignOf(m) }] as const;
     })).then((xs) => { if (on) setGhosts(Object.fromEntries(xs.filter((x) => x != null))); });
     return () => { on = false; };
   }, [framing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -516,7 +522,7 @@ export function PhotoCapture({ photos, onClose }: { photos: PhotosStore; onClose
           <div className="cap-frame">
             {phase !== 'starting' && <video key={camRev} ref={attach} className={facing === 'user' ? 'mirror' : undefined} muted playsInline autoPlay />}
             {/* Mirrored with the preview: the photo was kept unmirrored, as the preview is before it's flipped. */}
-            {ghost ? strength > 0 && <img className={`cap-ghost${facing === 'user' ? ' mirror' : ''}`} src={ghost.url} alt="" style={{ opacity: strength }} /> : <Outline shot={shot} framing={framing} />}
+            {ghost ? strength > 0 && <img className={`cap-ghost${facing === 'user' ? ' mirror' : ''}`} src={ghost.url} alt="" style={ghostStyle(ghost, strength, facing === 'user')} /> : <Outline shot={shot} framing={framing} />}
             {ghost && phase !== 'starting' && <GhostButton strength={strength} onChange={setStrength} />}
             {flash > 0 && phase === 'rec' && <i key={flash} className="cap-flash" aria-hidden="true" />}
             {ghost && strength > 0 && phase !== 'starting' && <span className="cap-tag">Last time · {new Date(`${ghost.date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}

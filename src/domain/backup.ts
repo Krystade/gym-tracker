@@ -3,7 +3,7 @@ import { isFlag, type SetEntry } from './types';
 import { editStamp, lifeStamp, metaHash, type MetaItems } from './cloud';
 import { isBuddyKey, mergeBuddyMeta } from './buddies/kept';
 import { importOverlap } from './duplicates';
-import { FRAMINGS, photoId, POSES, relaxedIfOld, VARIANTS, type PhotoMeta } from './photos';
+import { clampAlign, FRAMINGS, photoId, POSES, relaxedIfOld, VARIANTS, type PhotoMeta } from './photos';
 import type { Taken } from './replaced';
 
 // The backup file (owner 2026-10-29, in place of the private GitHub backup): one profile's sets, deletes, body days, Gym
@@ -82,8 +82,10 @@ function readPhoto(x: unknown): BackupPhoto | null {
   const pose = m.pose as PhotoMeta['pose'], framing = m.framing as PhotoMeta['framing'];
   const old = m.variant === undefined && framing === undefined && m.id === `${m.date}:${pose}`;
   if (!old && !((VARIANTS as readonly unknown[]).includes(m.variant) && m.id === photoId(m.date, pose, m.variant as PhotoMeta['variant'], framing))) return null;
+  // Its alignment (domain/photos Align) as numbers in range; one that doesn't read is let go, not the photo with it.
+  const a = obj(m.align) && num(m.align.s) && m.align.s > 0 && num(m.align.x) && num(m.align.y) ? clampAlign({ s: m.align.s, x: m.align.x, y: m.align.y }) : undefined;
   const meta = relaxedIfOld({ id: m.id as string, date: m.date, pose, ...(old ? {} : { variant: m.variant as PhotoMeta['variant'] }), ...(framing && { framing }),
-    width: m.width, height: m.height, addedAt: m.addedAt });
+    width: m.width, height: m.height, addedAt: m.addedAt, ...(a && { align: a }) });
   return { meta, type: x.type, full: x.full, thumb: x.thumb };
 }
 

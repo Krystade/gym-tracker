@@ -3,7 +3,7 @@ import { useDb } from '../state/profileDb';
 import { activeProfileDb } from '../db/db';
 import { getPref, setPref } from '../state/prefs';
 import { saveFile } from '../state/useBackup';
-import { apartLine, ASPECT, CHIN, FRAME_SECONDS, framedName, photoId, shotDates, videoType, type Framing, type Shot } from '../domain/photos';
+import { alignCss, alignOf, apartLine, ASPECT, chinAt, CHIN_RANGE, FRAME_SECONDS, framedName, photoId, shotDates, videoType, type Align, type Framing, type Shot } from '../domain/photos';
 import { prsBetween } from '../domain/feed';
 import { fmtDay } from '../domain/format';
 import type { SetEntry } from '../domain/types';
@@ -27,9 +27,10 @@ function useBlobUrl(id: string | null, kind: 'full' | 'thumb', version: number):
   return url;
 }
 
-export function Img({ id, kind, version, label }: { id: string | null; kind: 'full' | 'thumb'; version: number; label: string }) {
+/** A stored image; `align`: drawn aligned (domain/photos alignCss), inside a frame that clips it. */
+export function Img({ id, kind, version, label, align }: { id: string | null; kind: 'full' | 'thumb'; version: number; label: string; align?: Align }) {
   const url = useBlobUrl(id, kind, version);
-  return url ? <img src={url} alt={label} /> : <span className="photo-ph" aria-hidden="true" />;
+  return url ? <img src={url} alt={label} style={align && { transform: alignCss(align) }} /> : <span className="photo-ph" aria-hidden="true" />;
 }
 
 /** A date as the saved image and the video say it, with its year: they leave the app. */
@@ -39,27 +40,44 @@ const slug = (s: Shot, f: Framing) => `${s.pose}${s.variant === 'flexed' ? '-fle
 const CROP = 'photos:crop';
 
 /**
- * Before and after, `pair` (two dates of `shot`), under a divider: before on the left of it, after on the right. Dragging (or
- * a tap) anywhere on the photo moves it; a slider under it does the same for VoiceOver and the keyboard.
+ * Before and after, `pair` (two dates of `shot`), under a divider: before on the left of it, after on the right, each aligned
+ * (`aligns`). Dragging (or a tap) anywhere on the photo moves it; a slider under it does the same for VoiceOver and the keyboard.
+ * Cropping (`crop`): the chin line at `chin`, dragged up and down by its grip on the right (owner 2026-12-05), which never moves
+ * the divider; `onChin` hears each move, `done` on letting go.
  */
-function Wipe({ shot, framing, pair, weight, version, today, crop }: { shot: Shot; framing: Framing; pair: [string, string]; weight: (d: string) => string | null; version: number; today: string; crop: boolean }) {
+function Wipe({ shot, framing, pair, aligns, weight, version, today, crop, chin, onChin }: {
+  shot: Shot; framing: Framing; pair: [string, string]; aligns: [Align, Align]; weight: (d: string) => string | null; version: number; today: string;
+  crop: boolean; chin: number; onChin: (v: number, done: boolean) => void;
+}) {
   const [at, setAt] = useState(50);
+  const frame = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
   const move = (el: HTMLElement, x: number) => { const r = el.getBoundingClientRect(); setAt(Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * 100)); };
+  const chinTo = (y: number, done: boolean) => { const r = frame.current!.getBoundingClientRect(); onChin(chinAt((y - r.top) / r.height, framing), done); };
   const tag = (d: string) => <><b>{fmtDay(d, today)}</b>{weight(d) ?? 'no weigh-in'}</>;
   return (
     <>
-      <div className={`wipe${framing === 'upper' ? ' upper' : ''}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); move(e.currentTarget, e.clientX); }}
+      <div ref={frame} className={`wipe${framing === 'upper' ? ' upper' : ''}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); move(e.currentTarget, e.clientX); }}
         onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.currentTarget, e.clientX); }}>
-        <Img id={photoId(pair[0], shot.pose, shot.variant, framing)} kind="full" version={version} label={`${framedName(shot, framing)}, ${pair[0]}`} />
+        <Img id={photoId(pair[0], shot.pose, shot.variant, framing)} kind="full" version={version} label={`${framedName(shot, framing)}, ${pair[0]}`} align={aligns[0]} />
         <div className="wipe-after" style={{ clipPath: `inset(0 0 0 ${at}%)` }}>
-          <Img id={photoId(pair[1], shot.pose, shot.variant, framing)} kind="full" version={version} label={`${framedName(shot, framing)}, ${pair[1]}`} />
+          <Img id={photoId(pair[1], shot.pose, shot.variant, framing)} kind="full" version={version} label={`${framedName(shot, framing)}, ${pair[1]}`} align={aligns[1]} />
         </div>
-        {crop && <span className="wipe-crop" style={{ height: `${CHIN[framing] * 100}%` }} aria-hidden="true" />}
+        {crop && <span className="wipe-crop" style={{ height: `${chin * 100}%` }} aria-hidden="true" />}
         <span className="wipe-bar" style={{ left: `${at}%` }} aria-hidden="true"><i /></span>
         <span className="wipe-tag before">{tag(pair[0])}</span>
         <span className="wipe-tag after">{tag(pair[1])}</span>
+        {crop && <span className="wipe-chin" style={{ top: `${chin * 100}%` }} aria-hidden="true">
+          {/* Its own pointer, kept from the frame's: the divider stays put while the line moves. */}
+          <i className="wipe-chin-grip"
+            onPointerDown={(e) => { e.stopPropagation(); dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerMove={(e) => { e.stopPropagation(); if (dragging.current) chinTo(e.clientY, false); }}
+            onPointerUp={(e) => { e.stopPropagation(); if (dragging.current) { dragging.current = false; chinTo(e.clientY, true); } }}
+            onPointerCancel={(e) => { e.stopPropagation(); if (dragging.current) { dragging.current = false; chinTo(e.clientY, true); } }} />
+        </span>}
       </div>
       <input type="range" className="sr-only" aria-label="Divider between before and after" min={0} max={100} value={at} onChange={(e) => setAt(Number(e.target.value))} />
+      {crop && <input type="range" className="sr-only" aria-label="Chin line" min={CHIN_RANGE[0] * 100} max={CHIN_RANGE[1] * 100} value={Math.round(chin * 100)} onChange={(e) => onChin(Number(e.target.value) / 100, true)} />}
     </>
   );
 }
@@ -70,7 +88,7 @@ type Video = { at: number; of: number } | { file: File; url: string } | { flip: 
  * The progress video of `dates` (oldest first): recorded on the phone where it can (MP4 on iOS), else a flipbook of the same
  * frames. Kept in memory until Done or leaving Compare; Save hands it to the share sheet from a tap of its own.
  */
-function ProgressVideo({ shot, framing, dates, weight }: { shot: Shot; framing: Framing; dates: string[]; weight: (d: string) => string | null }) {
+function ProgressVideo({ shot, framing, dates, weight, alignAt }: { shot: Shot; framing: Framing; dates: string[]; weight: (d: string) => string | null; alignAt: (d: string) => Align }) {
   const db = useDb();
   const [video, setVideo] = useState<Video | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -91,7 +109,7 @@ function ProgressVideo({ shot, framing, dates, weight }: { shot: Shot; framing: 
 
   async function make() {
     setMsg(null); setPage(0);
-    const frames: Frame[] = dates.map((d) => ({ id: photoId(d, shot.pose, shot.variant, framing), date: longDay(d), weight: weight(d) }));
+    const frames: Frame[] = dates.map((d) => ({ id: photoId(d, shot.pose, shot.variant, framing), date: longDay(d), weight: weight(d), align: alignAt(d) }));
     const load = (id: string) => db.getPhotoBlob(id, 'full').then((b) => b ?? null);
     const name = `progress-${slug(shot, framing)}-${dates[0]}-${dates.at(-1)}`;
     const type = typeof MediaRecorder !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype ? videoType((t) => MediaRecorder.isTypeSupported(t)) : null;
@@ -151,6 +169,18 @@ export function PhotoCompare({ photos, shot, framing, pair, weight, entries, tod
   const [owner] = useState(activeProfileDb);
   const [crop, setCropNow] = useState(() => getPref<boolean>(owner, CROP) === true);
   const setCrop = (on: boolean) => { setCropNow(on); setPref(owner, CROP, on || undefined); };
+  // The chin line, per shot and framing (state/prefs); while it's dragged the line follows, and Save as image is made on letting go.
+  const chinKey = `${CROP}:chin:${slug(shot, framing)}`;
+  const [dragChin, setDragChin] = useState<number | null>(null);
+  const [, setChinRev] = useState(0);
+  const chin = chinAt(getPref<number>(owner, chinKey), framing);
+  const onChin = (v: number, done: boolean) => {
+    if (!done) { setDragChin(v); return; }
+    setPref(owner, chinKey, v); setDragChin(null); setChinRev((n) => n + 1);
+  };
+  const alignAt = (d: string) => alignOf(photos.metas.find((m) => m.id === photoId(d, shot.pose, shot.variant, framing)) ?? {});
+  const aligns: [Align, Align] = [alignAt(pair[0]), alignAt(pair[1])];
+  const alignKey = JSON.stringify(aligns);
   const [lo, hi] = pair[0] <= pair[1] ? pair : [pair[1], pair[0]];
   const prs = useMemo(() => prsBetween(entries, lo, hi).length, [entries, lo, hi]);
   const apart = apartLine(pair[0], pair[1], prs);
@@ -162,18 +192,18 @@ export function PhotoCompare({ photos, shot, framing, pair, weight, entries, tod
     let live = true;
     const blob = (d: string) => db.getPhotoBlob(photoId(d, shot.pose, shot.variant, framing), 'full').then((b) => b ?? null);
     void Promise.all([blob(pair[0]), blob(pair[1])])
-      .then(([a, b]) => composite([{ blob: a, date: longDay(pair[0]), weight: w0 }, { blob: b, date: longDay(pair[1]), weight: w1 }], apart, crop ? CHIN[framing] : 0, ASPECT[framing]))
+      .then(([a, b]) => composite([{ blob: a, date: longDay(pair[0]), weight: w0, align: aligns[0] }, { blob: b, date: longDay(pair[1]), weight: w1, align: aligns[1] }], apart, crop ? chin : 0, ASPECT[framing]))
       .then((b) => { if (live) setFile(new File([b], `progress-${slug(shot, framing)}-${pair[0]}-${pair[1]}.jpg`, { type: 'image/jpeg' })); })
       .catch((e) => { if (live) setMsg(`Couldn’t make the image: ${String(e)}`); });
     return () => { live = false; };
-  }, [shot.pose, shot.variant, framing, pair[0], pair[1], crop, photos.version, apart, w0, w1]);
+  }, [shot.pose, shot.variant, framing, pair[0], pair[1], crop, chin, alignKey, photos.version, apart, w0, w1]);
   const dates = shotDates(photos.metas, shot, framing, lo, hi);
 
   return (
     <div className="photo-cmp">
-      <Wipe shot={shot} framing={framing} pair={pair} weight={weight} version={photos.version} today={today} crop={crop} />
+      <Wipe shot={shot} framing={framing} pair={pair} aligns={aligns} weight={weight} version={photos.version} today={today} crop={crop} chin={dragChin ?? chin} onChin={onChin} />
       <p className="muted small wipe-apart">{apart}</p>
-      <label className="check"><input type="checkbox" checked={crop} onChange={(e) => setCrop(e.target.checked)} />Crop below the chin</label>
+      <label className="check"><input type="checkbox" checked={crop} onChange={(e) => setCrop(e.target.checked)} />Crop below the chin{crop && <span className="muted small" aria-hidden="true">· drag the line</span>}</label>
       <div className="form-actions">
         <button type="button" className="primary" disabled={!file} onClick={() => {
           if (!file) return;
@@ -182,7 +212,7 @@ export function PhotoCompare({ photos, shot, framing, pair, weight, entries, tod
         }}>Save as image</button>
       </div>
       {msg && <p className="muted small" role="status">{msg}</p>}
-      <ProgressVideo key={`${slug(shot, framing)}:${pair.join(':')}`} shot={shot} framing={framing} dates={dates} weight={weight} />
+      <ProgressVideo key={`${slug(shot, framing)}:${pair.join(':')}`} shot={shot} framing={framing} dates={dates} weight={weight} alignAt={alignAt} />
     </div>
   );
 }

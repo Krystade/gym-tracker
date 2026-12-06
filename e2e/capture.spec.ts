@@ -477,3 +477,63 @@ test('Upper body: a 53:45 frame with the outline cut head to waist, stills of th
   await d.getByRole('button', { name: 'Cancel' }).click();
   await expect(d).toHaveCount(0);
 });
+
+test('saved from further back than last time: Photos says so, Align opens on Auto’s fit, Apply to set lines up the day', async ({ page }) => {
+  // Last time's front photo, put straight in (a capture only saves today's): the camera's figure as a 3:4 still, 1.3 times as
+  // large about the middle, as from a step nearer. Aligned itself (a nudge right), which today's is laid over.
+  await page.evaluate(async () => {
+    const jpeg = async (w: number) => {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = (w * 4) / 3;
+      const g = cv.getContext('2d')!, k = w / 720;
+      g.fillStyle = 'hsl(200 45% 35%)'; g.fillRect(0, 0, cv.width, cv.height);
+      g.scale(k, k); g.translate(360, 480); g.scale(1.3, 1.3); g.translate(-360, -480);
+      g.fillStyle = '#d8d2c8'; g.beginPath(); g.arc(360, 170, 52, 0, 7); g.fill();
+      g.fillRect(265, 240, 190, 380); g.fillRect(280, 620, 60, 330); g.fillRect(380, 620, 60, 330);
+      const b = await new Promise<Blob>((ok) => cv.toBlob((x) => ok(x!), 'image/jpeg', 0.9));
+      return { type: 'image/jpeg', data: await b.arrayBuffer() };
+    };
+    const db = await new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('gym-tracker'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const id = '2020-01-01:front:relaxed', [full, thumb] = [await jpeg(720), await jpeg(240)];
+    const tx = db.transaction(['photos', 'photoBlobs'], 'readwrite');
+    tx.objectStore('photos').put({ id, date: '2020-01-01', pose: 'front', variant: 'relaxed', framing: 'full', width: 720, height: 960, addedAt: '2020-01-01T08:00:00.000Z', align: { s: 1, x: 0.05, y: 0 } });
+    tx.objectStore('photoBlobs').put(full, `${id}:full`); tx.objectStore('photoBlobs').put(thumb, `${id}:thumb`);
+    await new Promise((ok) => { tx.oncomplete = ok; });
+    db.close();
+  });
+  await page.reload();
+  await goto(page, 'Photos');
+  await page.getByRole('button', { name: 'Record the 6 poses' }).click();
+  const d = dialog(page);
+  await d.getByRole('button', { name: 'Manual' }).click();
+  await d.getByRole('button', { name: 'Record' }).click();
+  for (let k = 1; k < 6; k++) { await page.waitForTimeout(200); await d.getByRole('button', { name: 'Next pose' }).click(); }
+  await page.waitForTimeout(200);
+  await d.getByRole('button', { name: 'Done' }).click();
+  for (let k = 1; k <= 6; k++) { await expect(useFrame(page)).toBeEnabled(); await useFrame(page).click(); }
+  await d.getByRole('button', { name: 'Save 6 photos' }).click();
+  await expect(d).toHaveCount(0);
+
+  const line = page.getByRole('group', { name: 'Align today’s photos' });
+  await expect(line).toContainText('Today’s photos look further away than last time.');
+  await shoot(page, '84-align-after-capture');
+  await line.getByRole('button', { name: 'Align them' }).click();
+  const a = page.getByRole('dialog', { name: 'Align Front' });
+  // Auto's fit laid on already: 1.3 times, and moved right with the reference's own nudge (5 % of the frame).
+  const s = Number((await a.locator('.al-scale').textContent())!.slice(1));
+  expect(Math.abs(s - 1.3)).toBeLessThan(0.06);
+  const x = await a.getByRole('img', { name: /^Front, \d{4}-\d\d-\d\d$/ }).evaluate((e) => parseFloat(/translate\(([-\d.]+)%/.exec((e as HTMLElement).style.transform)![1]));
+  expect(Math.abs(x - 5)).toBeLessThan(2);
+  await expect(a.getByText('Over Jan 1')).toBeVisible();
+  await a.getByRole('button', { name: 'Apply to set' }).click();
+  await expect(a).toHaveCount(0);
+  await expect(page.getByText('Aligned 6 photos.')).toBeVisible();
+  await expect(line).toHaveCount(0); // aligned: nothing left to say
+  const aligns = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('gym-tracker'); r.onsuccess = () => ok(r.result); });
+    const all = await new Promise<{ date: string; align?: { s: number } }[]>((ok) => { const q = db.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => ok(q.result); });
+    db.close();
+    return all.filter((m) => m.date !== '2020-01-01').map((m) => m.align?.s);
+  });
+  expect(aligns).toHaveLength(6);
+  expect(new Set(aligns)).toEqual(new Set([s]));
+});

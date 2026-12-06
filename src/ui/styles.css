@@ -784,7 +784,17 @@ details.builder[open] > summary { margin-bottom: 8px; }
 .wipe-tag b { font-size: var(--fs-sm); line-height: 18px; }
 .wipe-tag.before { left: 8px; }
 .wipe-tag.after { right: 8px; text-align: right; }
-.wipe-crop { position: absolute; left: 0; right: 0; top: 0; background: rgb(0 0 0 / 0.72); border-bottom: 2px dashed #fff; pointer-events: none; }
+.wipe-crop { position: absolute; left: 0; right: 0; top: 0; background: rgb(0 0 0 / 0.72); pointer-events: none; }
+/* The chin line (owner 2026-12-05): amber across the frame where Save as image cuts, dragged by the pill on its right, whose
+   44 px tap area holds the pointer to itself (touch-action: none, so a vertical drag doesn't scroll the page). */
+.wipe-chin { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--accent); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.35); pointer-events: none; }
+.wipe-chin-grip {
+  position: absolute; right: 8px; top: 50%; width: 36px; height: 22px; margin-top: -11px; border-radius: var(--r-pill);
+  background: var(--accent); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); pointer-events: auto; touch-action: none; cursor: ns-resize;
+}
+.wipe-chin-grip::before { content: ''; position: absolute; inset: -11px -4px; }
+/* Its grip: two short lines, the iOS sign for "drag me". */
+.wipe-chin-grip::after { content: ''; position: absolute; left: 11px; right: 11px; top: 8px; height: 6px; border-block: 2px solid var(--accent-ink); }
 .wipe-apart { text-align: center; margin: 8px 0 0; }
 /* Upper body photos (domain/photos ASPECT) are 53:45, head to waist, and shown so wherever they're shown. */
 .wipe.upper, .pv.upper video, .pv.upper img, .tl-row.upper .tl-thumb img { aspect-ratio: 53 / 45; }
@@ -805,9 +815,18 @@ details.builder[open] > summary { margin-bottom: 8px; }
 .tl-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tl-thumb { display: grid; gap: 4px; padding: 4px; justify-items: center; }
 .tl-thumb img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }
+/* An aligned photo (domain/photos Align) moved and sized inside a frame that clips it: a thumb's, the full view's. */
+.tl-pic, .photo-frame { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 8px; background: var(--surface-2); }
+.tl-pic img, .photo-frame img, .tl-pic .photo-ph, .photo-frame .photo-ph { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; }
+.photo-frame { border-radius: var(--r-md); }
+.tl-row.upper .tl-pic, .photo-frame.upper { aspect-ratio: 53 / 45; }
 /* The backup nudge (ui/BackupCard): one quiet strip above the first card. */
 .backup-nudge { margin: 0 0 16px; padding: 10px 14px 12px; background: var(--surface-2); box-shadow: inset 3px 0 var(--warn); border-radius: var(--r-group); }
 .backup-nudge p { margin: 0 0 8px; }
+/* After a capture whose front photo is sized off from last time's (ui/PhotosScreen): the backup nudge's strip, accent edged. */
+.align-nudge { margin: 0 0 16px; padding: 10px 14px 12px; background: var(--surface-2); box-shadow: inset 3px 0 var(--accent); border-radius: var(--r-group); }
+.align-nudge p { margin: 0 0 8px; }
+.align-nudge .form-actions { margin: 0; }
 .backup-nudge .form-actions { margin: 0; }
 .backup-nudge .form-actions + p { margin: 8px 0 0; }
 

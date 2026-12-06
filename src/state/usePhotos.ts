@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useDb } from './profileDb';
-import type { PhotoMeta } from '../domain/photos';
+import type { Align, PhotoMeta } from '../domain/photos';
 
 export function usePhotos() {
   const db = useDb();
@@ -21,6 +21,14 @@ export function usePhotos() {
     try { await db.deletePhoto(id); setMetas((xs) => xs.filter((x) => x.id !== id)); setVersion((v) => v + 1); setError(null); return true; }
     catch (e) { setError(`Deleting the photo failed: ${String(e)}`); return false; }
   }, []);
-  return { metas, error, version, add, remove, reload };
+  /** Each of `ids` aligned by `a` (none: as taken). The images aren't touched, so views keep them and only move them. */
+  const align = useCallback(async (ids: readonly string[], a: Align | undefined): Promise<boolean> => {
+    try {
+      const all = await db.getPhotoMetas(), next = all.filter((m) => ids.includes(m.id)).map(({ align: _, ...m }) => (a ? { ...m, align: a } : m));
+      await db.putPhotoMetas(next);
+      setMetas((xs) => xs.map((x) => next.find((n) => n.id === x.id) ?? x)); setError(null); return true;
+    } catch (e) { setError(`Saving the alignment failed: ${String(e)}`); return false; }
+  }, []);
+  return { metas, error, version, add, remove, reload, align };
 }
 export type PhotosStore = ReturnType<typeof usePhotos>;

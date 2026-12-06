@@ -1,4 +1,4 @@
-import { coverCrop, FRAME_SECONDS } from '../domain/photos';
+import { alignBox, autoAlign, coverCrop, FRAME_SECONDS, grey, NO_ALIGN, warp, type Align } from '../domain/photos';
 
 // Save as image and the progress video (plan S5): drawn on the phone from the stored stills, handed to the share sheet and
 // never stored. Each photo is drawn as the screens show it, the middle at its framing's aspect (domain/photos ASPECT: 3:4, or
@@ -17,18 +17,25 @@ function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
 const jpeg = (cv: HTMLCanvasElement): Promise<Blob> =>
   new Promise((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error('Could not draw the image'))), 'image/jpeg', 0.9));
 
-/** The photo's middle at `aspect` into x, y, w × h, from `top` (a share of its height) down: the crop below the chin. */
-function cover(g: CanvasRenderingContext2D, img: ImageBitmap, aspect: number, x: number, y: number, w: number, h: number, top = 0) {
-  const c = coverCrop(img.width, img.height, aspect), cut = Math.round(c.height * top);
-  g.drawImage(img, c.x, c.y + cut, c.width, c.height - cut, x, y, w, h);
+/**
+ * The photo's middle at `aspect` into a frame at x, y, w × `h` aligned by `a` (domain/photos alignBox), the frame's top `top` (a
+ * share of its height: the crop below the chin) cut off, so it's drawn into x, y, w × h·(1 − top), clipped to that.
+ */
+function cover(g: CanvasRenderingContext2D, img: ImageBitmap, aspect: number, x: number, y: number, w: number, h: number, top = 0, a: Align = NO_ALIGN) {
+  const c = coverCrop(img.width, img.height, aspect), b = alignBox(a, w, h);
+  g.save();
+  g.beginPath(); g.rect(x, y, w, h * (1 - top)); g.clip();
+  g.drawImage(img, c.x, c.y, c.width, c.height, x + b.x, y - h * top + b.y, b.width, b.height);
+  g.restore();
 }
 
 /** One side of a before and after: the photo, and its date and trend weight as said under it. */
-export interface Side { blob: Blob | null; date: string; weight: string | null }
+export interface Side { blob: Blob | null; date: string; weight: string | null; align?: Align }
 
 /**
  * Save as image: before and after side by side, each with its date and trend weight under it, and how far apart under both.
- * `crop`: the share of each photo cut off the top (0, or domain/photos CHIN for below the chin); `aspect`: the photos' framing's.
+ * `crop`: the share of each photo cut off the top (0, or the chin line for below the chin); `aspect`: the photos' framing's.
+ * Each is drawn aligned, so the cut is at the same line on both.
  */
 export async function composite(sides: readonly [Side, Side], apart: string, crop: number, aspect: number): Promise<Blob> {
   const PW = 720, PH = Math.round((PW / aspect) * (1 - crop)), GAP = 8, FOOT = 172, W = PW * 2 + GAP;
@@ -37,7 +44,7 @@ export async function composite(sides: readonly [Side, Side], apart: string, cro
   g.textAlign = 'center';
   for (const [i, s] of sides.entries()) {
     const x = i * (PW + GAP), img = await bitmap(s.blob);
-    if (img) { cover(g, img, aspect, x, 0, PW, PH, crop); img.close(); }
+    if (img) { cover(g, img, aspect, x, 0, PW, PW / aspect, crop, s.align); img.close(); }
     g.fillStyle = '#fff'; g.font = `600 40px ${FONT}`; g.fillText(s.date, x + PW / 2, PH + 60);
     g.fillStyle = '#c4c4c4'; g.font = `400 34px ${FONT}`; g.fillText(s.weight ?? 'no weigh-in', x + PW / 2, PH + 106);
   }
@@ -46,14 +53,14 @@ export async function composite(sides: readonly [Side, Side], apart: string, cro
 }
 
 /** One date of the progress video: its photo's id, and the date and trend weight burned into it. */
-export interface Frame { id: string; date: string; weight: string | null }
+export interface Frame { id: string; date: string; weight: string | null; align?: Align }
 const VW = 1080;
 
 /** A frame of the video: the photo, a dark band along the foot, the date on the left and the trend weight on the right. */
 function drawFrame(g: CanvasRenderingContext2D, img: ImageBitmap | null, f: Frame, w: number, h: number) {
   const k = w / VW;
   g.fillStyle = '#121212'; g.fillRect(0, 0, w, h);
-  if (img) cover(g, img, w / h, 0, 0, w, h);
+  if (img) cover(g, img, w / h, 0, 0, w, h, 0, f.align);
   const band = g.createLinearGradient(0, h - 300 * k, 0, h);
   band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(1, 'rgba(0,0,0,0.75)');
   g.fillStyle = band; g.fillRect(0, h - 300 * k, w, 300 * k);
@@ -103,4 +110,17 @@ export async function flipFrames(frames: readonly Frame[], load: (id: string) =>
     out.push(await jpeg(cv));
   }
   return out;
+}
+
+/** A photo's middle at `aspect`, squeezed to a `size` grey grid (domain/photos grey), as taken. */
+async function gridOf(b: Blob, aspect: number, size: readonly [number, number]): Promise<Float32Array> {
+  const img = await createImageBitmap(b), [, g] = canvas(size[0], size[1]), c = coverCrop(img.width, img.height, aspect);
+  g.drawImage(img, c.x, c.y, c.width, c.height, 0, 0, size[0], size[1]);
+  img.close();
+  return grey(g.getImageData(0, 0, size[0], size[1]).data);
+}
+/** Auto (domain/photos autoAlign): `photo` as taken laid over `ref` as it's shown, aligned by `refAlign`, on a `size` grid. */
+export async function autoAlignBlobs(photo: Blob, ref: Blob, refAlign: Align, aspect: number, size: readonly [number, number]): Promise<Align> {
+  const [p, r] = await Promise.all([gridOf(photo, aspect, size), gridOf(ref, aspect, size)]);
+  return autoAlign(p, warp(r, size[0], size[1], refAlign), size[0], size[1]);
 }
