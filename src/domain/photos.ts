@@ -97,6 +97,63 @@ export function lightVs(now: number, then: number): 'darker' | 'brighter' | null
   return now < then * (1 - LIGHT_DIFF) ? 'darker' : now > then * (1 + LIGHT_DIFF) ? 'brighter' : null;
 }
 
+/** The ghost's strength (owner 2026-12-05): its corner button goes 30 % → 60 % → off → 30 %; 30 % unless he picks another. */
+export const GHOST_STRENGTHS = [0.3, 0.6, 0] as const;
+export type GhostStrength = (typeof GHOST_STRENGTHS)[number];
+export const GHOST_DEFAULT: GhostStrength = 0.3;
+export const nextGhost = (s: GhostStrength): GhostStrength => GHOST_STRENGTHS[(GHOST_STRENGTHS.indexOf(s) + 1) % GHOST_STRENGTHS.length];
+
+/**
+ * Auto's ticks (owner 2026-12-05): one at 3, 2 and 1 s before the next pose, only those under the delay (2 s: just the 1).
+ * `left`: seconds the pose on screen has left; `last`: the tick already given for it (Infinity: none). The tick due now, or
+ * null; a check that skipped past two gives only the later one.
+ */
+export function dueTick(left: number, delay: number, last: number): number | null {
+  let due: number | null = null;
+  for (const n of [3, 2, 1]) if (n < delay && n < last && left <= n) due = n;
+  return due;
+}
+
+/**
+ * Best match (owner 2026-12-05): where in the recording a shot's frame most looks like its ghost. The times tried: every `step`
+ * s from 1.5 s before the scrubber's start to 3 s after (settling in comes after it more than before), inside the recording and
+ * short of its very end, where a seek can land past the last frame.
+ */
+export function matchTimes(seed: number, end: number, step = 0.2): number[] {
+  const lo = Math.max(0, seed - 1.5), hi = Math.min(seed + 3, end - 0.1);
+  const out: number[] = [];
+  for (let k = 0; lo + k * step <= hi + 1e-9; k++) out.push(Math.round((lo + k * step) * 1000) / 1000);
+  return out;
+}
+/** The grid a frame and the ghost are compared at, width × height, each cut to the framing first (coverCrop) and squeezed in. */
+export const MATCH_GRID = [24, 32] as const;
+/** RGBA pixels as their luma (Rec. 601), one per pixel. */
+export function grey(px: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(Math.floor(px.length / 4));
+  for (let i = 0; i < out.length; i++) out[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  return out;
+}
+/**
+ * How unlike two grey grids are, 0 the same: the mean absolute difference once each is scaled to the same mean brightness, so a
+ * darker room (exposure is a gain) doesn't count against the right pose.
+ */
+export function matchScore(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const n = Math.min(a.length, b.length);
+  if (!n) return Infinity;
+  let sa = 0, sb = 0;
+  for (let i = 0; i < n; i++) { sa += a[i]; sb += b[i]; }
+  const ka = n / Math.max(sa, 1), kb = n / Math.max(sb, 1); // a black frame is no measure, not a division by 0
+  let d = 0;
+  for (let i = 0; i < n; i++) d += Math.abs(a[i] * ka - b[i] * kb);
+  return d / n;
+}
+/** The time of the frame most like the ghost (matchScore), the earlier on a tie; null with none. */
+export function bestMatch(frames: readonly { at: number; px: ArrayLike<number> }[], ghost: ArrayLike<number>): number | null {
+  let best: { at: number; d: number } | null = null;
+  for (const f of frames) { const d = matchScore(f.px, ghost); if (!best || d < best.d) best = { at: f.at, d }; }
+  return best?.at ?? null;
+}
+
 export function timeline(metas: PhotoMeta[]): { date: string; photos: PhotoMeta[] }[] {
   const by = new Map<string, PhotoMeta[]>();
   for (const x of metas) by.set(x.date, [...(by.get(x.date) ?? []), x]);

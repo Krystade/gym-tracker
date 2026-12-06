@@ -11,6 +11,13 @@ html.cap-open { overflow: hidden; overscroll-behavior: none; }
 /* Full body or Upper body, in the title's place before recording: clear of Cancel on both sides at 375 px. */
 .cap-framing { width: min(200px, calc(100% - 164px)); }
 .cap-head .cap-framing button { font-size: var(--fs-sm); } /* an iOS segmented control's size: "Upper body" with room either side */
+/* Sounds on or off (owner 2026-12-05): a 36 px round button across from Cancel, its tap area 44 px; 35 px clear of the framing. */
+.cap-sound {
+  position: absolute; right: 16px; top: 4px; width: 36px; min-height: 36px; height: 36px; padding: 0;
+  border-radius: 50%; background: var(--fill); color: var(--text);
+}
+.cap-sound[aria-pressed='false'] { color: var(--text-3); }
+.cap-sound::before { content: ''; position: absolute; inset: -4px; }
 .cap-stage { flex: 1 1 auto; min-height: 0; container-type: size; display: grid; place-items: center; }
 .cap-frame { position: relative; width: min(100cqw, 75cqh); aspect-ratio: 3 / 4; overflow: hidden; background: var(--surface); }
 .cap.upper .cap-frame { width: min(100cqw, calc(100cqh * 53 / 45)); aspect-ratio: 53 / 45; } /* domain/photos ASPECT */
@@ -21,15 +28,28 @@ html.cap-open { overflow: hidden; overscroll-behavior: none; }
 .cap-outline path { fill: none; stroke: #fff; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 /* An opaque dark rim under the line, so it reads on a light wall and a dark one alike. */
 .cap-outline path.halo { stroke: #000; stroke-opacity: 0.45; stroke-width: 5px; }
-/* The ghost: last time's photo of this shot at 30 %, in place of the outline (the same framing every session). */
+/* The ghost: last time's photo of this shot at 30 % (or 60 %, inline, from its button), in place of the outline (the same
+   framing every session). */
 .cap-ghost { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.3; pointer-events: none; }
 .cap-ghost.mirror { transform: scaleX(-1); }
 .cap-tag, .cap-light {
   position: absolute; padding: 2px 10px; border-radius: var(--r-pill); background: #000; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
 }
 .cap-tag { top: 10px; right: 10px; color: var(--text-2); font-weight: 500; }
-/* The same-light check: said over the foot of the frame, so nothing below it moves while he poses. */
-.cap-light { bottom: 12px; left: 50%; transform: translateX(-50%); color: var(--warn); box-shadow: inset 0 0 0 1.5px var(--warn); }
+/* The same-light check: said over the foot of the frame, so nothing below it moves while he poses; there's always a ghost when
+   it's said, so it sits over the ghost button's row (at 375 px the two would meet side by side). */
+.cap-light { bottom: 56px; left: 50%; transform: translateX(-50%); color: var(--warn); box-shadow: inset 0 0 0 1.5px var(--warn); }
+/* The ghost's strength (owner 2026-12-05): bottom left, clear of Auto's ring (right) and the light check (above). A 36 px pill
+   on the camera, its tap area 44 px all the same. */
+.cap-ghost-btn {
+  position: absolute; left: 10px; bottom: 10px; min-height: 36px; height: 36px; padding: 0 12px 0 9px; gap: 5px;
+  border-radius: var(--r-pill); background: #000; color: var(--text); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+}
+.cap-ghost-btn::before { content: ''; position: absolute; inset: -4px; }
+/* Each pose change (the shutter): the frame's edge flashes white and fades; without motion, just there a moment. */
+.cap-flash { position: absolute; inset: 0; box-shadow: inset 0 0 0 6px #fff; pointer-events: none; opacity: 0; animation: cap-flash 250ms ease-out; }
+@keyframes cap-flash { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cap-flash { animation: cap-flash 120ms steps(1, end); } }
 .cap-wait { position: absolute; inset: auto 0 16px; margin: 0; text-align: center; color: var(--text-2); }
 .cap-rec {
   position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px;
@@ -60,6 +80,13 @@ html.cap-open { overflow: hidden; overscroll-behavior: none; }
 .cap-off button.wide { margin: 6px 0; }
 .cap-scrub { flex: none; display: grid; gap: 4px; padding: 4px 16px 12px; }
 .cap-scrub input[type='range'] { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
+/* Best match: a green dot over the track where it is, the thumb's half-width (iOS's, about 14 px) in from each end. */
+.cap-track { position: relative; }
+.cap-best-dot {
+  position: absolute; top: 2px; left: calc(14px + (100% - 28px) * var(--at)); width: 6px; height: 6px; margin-left: -3px;
+  border-radius: 3px; background: var(--ok); pointer-events: none;
+}
+.cap-best { color: var(--ok); font-size: var(--fs-sm); }
 .cap-scrub-row { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; text-align: center; }
 .cap-scrub-row button { font-size: var(--fs-xl); }
 .cap-time { color: var(--text-2); font-variant-numeric: tabular-nums; }

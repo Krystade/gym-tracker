@@ -7,12 +7,29 @@ import { notched } from './layout';
 // frames picked at different times differ. Chromium records that canvas stream with its own MediaRecorder and plays it back;
 // WebKit on this machine has no MediaStream, MediaRecorder or video decoding at all, so there a stand-in recorder hands back a
 // "video" whose frames the stand-in <video> draws from the same picture. Synthetic only; no photo or video file is used.
+// The sounds (ui/captureSound) go to a stand-in AudioContext in both browsers, so nothing is played: it writes down each tone's
+// pitch and each burst of noise it's asked to start.
 
 async function fakeCamera(page: Page) {
   await page.addInitScript(() => {
     const W = 720, H = 1280;
-    const w = window as unknown as { cam: { starts: number; stops: number; deny: boolean; dim?: boolean } };
+    const w = window as unknown as { cam: { starts: number; stops: number; deny: boolean; dim?: boolean }; audio: { made: number; started: string[] } };
     w.cam = { starts: 0, stops: 0, deny: false };
+    w.audio = { made: 0, started: [] };
+    class Param { value = 0; setValueAtTime() { return this; } exponentialRampToValueAtTime() { return this; } }
+    const node = <T extends object>(x: T) => Object.assign({ connect: (n: unknown) => n }, x);
+    class Audio {
+      state = 'suspended'; currentTime = 0; sampleRate = 8000; destination = node({});
+      constructor() { w.audio.made++; }
+      resume() { this.state = 'running'; return Promise.resolve(); }
+      suspend() { this.state = 'suspended'; return Promise.resolve(); }
+      createOscillator() { const o = node({ type: '', frequency: new Param(), start: () => w.audio.started.push(`tone ${o.frequency.value}`), stop() {} }); return o; }
+      createGain() { return node({ gain: new Param() }); }
+      createBiquadFilter() { return node({ type: '', frequency: new Param(), Q: new Param() }); }
+      createBuffer(_c: number, n: number) { return { getChannelData: () => new Float32Array(n) }; }
+      createBufferSource() { return node({ buffer: null, start: () => w.audio.started.push('noise') }); }
+    }
+    Object.assign(window, { AudioContext: Audio });
     const paint = (g: CanvasRenderingContext2D, t: number) => {
       g.fillStyle = `hsl(${Math.round(t * 60) % 360} 45% 35%)`; g.fillRect(0, 0, W, H);
       if (w.cam.dim) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); return; } // the light gone: a dark room
@@ -105,6 +122,11 @@ async function fakeCamera(page: Page) {
 const dialog = (page: Page) => page.getByRole('dialog');
 const shoot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` });
 const useFrame = (page: Page) => dialog(page).getByRole('button', { name: 'Use this frame' });
+/** What the stand-in AudioContext was asked to play: ticks (1760 Hz), shutters (two bursts of noise each), chimes (784 then 1175). */
+const sounds = (page: Page) => page.evaluate(() => {
+  const a = (window as unknown as { audio: { made: number; started: string[] } }).audio, n = (x: string) => a.started.filter((s) => s === x).length;
+  return { made: a.made, ticks: n('tone 1760'), shutters: n('noise') / 2, chimes: n('tone 784'), rising: n('tone 1175') };
+});
 
 test.beforeEach(async ({ page }) => {
   await notched(page);
@@ -125,15 +147,19 @@ test('records the poses in one video, picks a frame for each, and saves only the
   await shoot(page, '30-capture-live');
 
   await d.getByRole('button', { name: 'Record' }).click();
+  await expect(d.locator('.cap-flash')).toHaveCount(0); // no flash for the first pose: it's no change
   for (let k = 1; k < 6; k++) {
     await page.waitForTimeout(400); // the time each pose is held: the recording has to run for there to be frames apart
     await d.getByRole('button', { name: 'Next pose' }).click();
+    if (k === 1) await expect(d.locator('.cap-flash')).toHaveCount(1);
   }
   await expect(d.getByText('6 of 6')).toBeVisible();
   await expect(d.getByText('Back to the camera, double biceps')).toBeVisible();
   await shoot(page, '31-capture-recording');
   await page.waitForTimeout(400);
   await d.getByRole('button', { name: 'Done' }).click();
+  // Manual: a shutter on each Next pose, the chime on Done, no ticks; one AudioContext, made in the Record tap.
+  expect(await sounds(page)).toEqual({ made: 1, ticks: 0, shutters: 5, chimes: 1, rising: 1 });
 
   // A scrubber per pose, each starting in the middle of that pose's time: later poses, later frames.
   const starts: number[] = [];
@@ -266,6 +292,100 @@ test('the second session: last time’s photo over the camera in place of the ou
   await shoot(page, '36-capture-ghost');
 });
 
+test('the ghost’s strength on its corner button, the ghost over the picker unmirrored, the best match gone to, and the sounds turned off', async ({ page }) => {
+  // A first session, Manual: Front held 1.2 s, so its frame is kept from about 0.6 s in; the rest briefly.
+  await page.getByRole('button', { name: 'Record the 6 poses' }).click();
+  const d = dialog(page);
+  await expect(d.getByRole('button', { name: /^Ghost/ })).toHaveCount(0); // no ghost yet: no button
+  await d.getByRole('button', { name: 'Manual' }).click();
+  await d.getByRole('button', { name: 'Record' }).click();
+  for (let k = 1; k < 6; k++) { await page.waitForTimeout(k === 1 ? 1200 : 300); await d.getByRole('button', { name: 'Next pose' }).click(); }
+  await page.waitForTimeout(300);
+  await d.getByRole('button', { name: 'Done' }).click();
+  await expect(useFrame(page)).toBeEnabled();
+  const then = Number(await d.getByRole('slider', { name: 'Frame' }).inputValue());
+  for (let k = 1; k <= 6; k++) { await expect(useFrame(page)).toBeEnabled(); await useFrame(page).click(); }
+  await d.getByRole('button', { name: 'Save 6 photos' }).click();
+  await expect(d).toHaveCount(0);
+
+  // The next: 30 % → 60 % → off (no ghost and no outline either) → 30 %, and left at 60 %.
+  await page.getByRole('button', { name: 'Record the 6 poses' }).click();
+  await expect(d.getByRole('button', { name: 'Record' })).toBeEnabled();
+  const strength = d.getByRole('button', { name: /^Ghost/ });
+  await expect(strength).toHaveText('Ghost 30 %');
+  const opacity = () => d.locator('.cap-ghost').evaluate((e) => getComputedStyle(e).opacity);
+  expect(await opacity()).toBe('0.3');
+  await strength.click();
+  await expect(strength).toHaveText('Ghost 60 %');
+  expect(await opacity()).toBe('0.6');
+  await strength.click();
+  await expect(strength).toHaveText('Ghost off');
+  await expect(d.locator('.cap-ghost')).toHaveCount(0);
+  await expect(d.locator('.cap-outline')).toHaveCount(0);
+  await expect(d.getByText(/^Last time · /)).toHaveCount(0);
+  await strength.click();
+  await expect(strength).toHaveText('Ghost 30 %');
+  await strength.click();
+  await expect(strength).toHaveText('Ghost 60 %');
+  const box = (await strength.boundingBox())!, frame = (await d.locator('.cap-frame').boundingBox())!;
+  expect(box.x - frame.x).toBeCloseTo(10, 0); // the frame's bottom-left corner
+  expect(frame.y + frame.height - (box.y + box.height)).toBeCloseTo(10, 0);
+  // Sounds off, in the header across from Cancel.
+  const speaker = d.getByRole('button', { name: 'Sounds' });
+  await expect(speaker).toHaveAttribute('aria-pressed', 'true');
+  await speaker.click();
+  await expect(speaker).toHaveAttribute('aria-pressed', 'false');
+  await d.getByRole('button', { name: 'Manual' }).click();
+  await shoot(page, '40-capture-ghost-live');
+  await page.evaluate(() => { (window as unknown as { audio: { started: string[] } }).audio.started = []; }); // the first session's
+
+  // Front held 3 s: its picker's start (the middle, about 1.5 s) is well after the frame most like last time's.
+  await d.getByRole('button', { name: 'Record' }).click();
+  await expect(strength).toHaveText('Ghost 60 %'); // there while recording too
+  await page.waitForTimeout(3000);
+  await d.getByRole('button', { name: 'Next pose' }).click();
+  await expect(d.locator('.cap-flash')).toHaveCount(1); // the flash without the sound
+  await shoot(page, '41-capture-ghost-recording');
+  for (let k = 2; k < 6; k++) { await page.waitForTimeout(200); await d.getByRole('button', { name: 'Next pose' }).click(); }
+  await page.waitForTimeout(200);
+  await d.getByRole('button', { name: 'Done' }).click();
+  expect(await sounds(page)).toMatchObject({ ticks: 0, shutters: 0, chimes: 0 });
+
+  // The picker: the same ghost at the same strength, not mirrored (the recording isn't), its button there too.
+  await expect(d.getByRole('heading', { name: 'Pick 1 of 6' })).toBeVisible();
+  await expect(d.locator('.cap-ghost')).toBeVisible();
+  await expect(d.locator('.cap-ghost')).not.toHaveClass(/mirror/);
+  expect(await opacity()).toBe('0.6');
+  await expect(strength).toHaveText('Ghost 60 %');
+  // Best match: said in green under the slider, marked over it, and the slider gone there, as he hadn't moved it.
+  const said = d.getByText(/best match \d:\d\d\.\d/);
+  await expect(said).toBeVisible({ timeout: 10_000 });
+  await expect(d.locator('.cap-best-dot')).toBeVisible();
+  await expect(useFrame(page)).toBeEnabled();
+  const [, mins, secs] = (await said.textContent())!.match(/best match (\d):(\d\d\.\d)/)!;
+  const best = Number(mins) * 60 + Number(secs);
+  const at = Number(await d.getByRole('slider', { name: 'Frame' }).inputValue());
+  expect(Math.abs(at - best)).toBeLessThan(0.06);
+  // WebKit's stand-in video draws the frame of each moment exactly, so last time's frame is found where it was: neither the
+  // recording's first frame nor the 1.5 s the picker would have started at. (Chromium's real camera runs from before Record, so
+  // its moments don't line up.)
+  if (test.info().project.name === 'webkit') {
+    expect(then).toBeGreaterThan(0.45);
+    expect(Math.abs(best - then)).toBeLessThan(0.25);
+  }
+  await shoot(page, '42-capture-ghost-pick');
+  await strength.click();
+  await expect(d.locator('.cap-ghost')).toHaveCount(0); // off here too
+
+  // Both choices kept on the phone. (Nothing kept yet, so Cancel asks nothing.)
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  await expect(d).toHaveCount(0);
+  await page.getByRole('button', { name: 'Record the 6 poses' }).click();
+  await expect(d.getByRole('button', { name: 'Record' })).toBeEnabled();
+  await expect(d.getByRole('button', { name: 'Ghost off' })).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Sounds' })).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('Auto: each pose comes up by itself after the seconds picked, a ring counting down; each picker starts as the pose settled', async ({ page }) => {
   await page.getByRole('button', { name: 'Record the 6 poses' }).click();
   const d = dialog(page);
@@ -294,6 +414,12 @@ test('Auto: each pose comes up by itself after the seconds picked, a ring counti
   expect(starts[0]).toBeLessThan(2.1);
   for (let k = 1; k < 6; k++) expect(starts[k]).toBeGreaterThan(starts[k - 1]);
   expect(starts[2] - starts[1]).toBeGreaterThan(1.3); // pose 3 ran its full 2 s
+  // 2 s a pose: a tick at 1 s left only (none at 2: that's the pose coming up), for every pose but the one Next cut short;
+  // a shutter at each of the 5 changes, the chime after the last.
+  const heard = await sounds(page);
+  expect(heard.ticks).toBeGreaterThanOrEqual(5);
+  expect(heard.ticks).toBeLessThanOrEqual(6);
+  expect(heard).toMatchObject({ made: 1, shutters: 5, chimes: 1, rising: 1 });
   // The choice is kept for next time.
   page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'Cancel' }).click();

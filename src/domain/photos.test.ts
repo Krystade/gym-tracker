@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apartLine, ASPECT, CHIN, comparePair, coverCrop, fitSize, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
+import { apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
 
 const m = (date: string, pose: Pose, variant: Variant = 'relaxed', framing?: Framing): PhotoMeta =>
   ({ id: photoId(date, pose, variant, framing), date, pose, variant, ...(framing && { framing }), width: 900, height: 1600, addedAt: `${date}T08:00:00Z` });
@@ -174,5 +174,62 @@ describe('the photo-day line', () => {
   });
   it('goes once today’s photos are in', () => {
     expect(photoDayDue([...ms, m('2026-10-20', 'side')], '2026-10-20', 14)).toBeNull();
+  });
+});
+
+describe('ghost strength, Auto’s ticks and the best match', () => {
+  it('the ghost button goes 30 % → 60 % → off → 30 %', () => {
+    expect(GHOST_DEFAULT).toBe(0.3);
+    expect(nextGhost(0.3)).toBe(0.6);
+    expect(nextGhost(0.6)).toBe(0);
+    expect(nextGhost(0)).toBe(0.3);
+  });
+  it('ticks at 3, 2 and 1 s left, only those under the delay, each once', () => {
+    expect(dueTick(3.95, 4, Infinity)).toBeNull();
+    expect(dueTick(2.95, 4, Infinity)).toBe(3);
+    expect(dueTick(2.9, 4, 3)).toBeNull();
+    expect(dueTick(1.95, 4, 3)).toBe(2);
+    expect(dueTick(0.95, 4, 2)).toBe(1);
+    expect(dueTick(0.5, 4, 1)).toBeNull();
+    expect(dueTick(1.95, 2, Infinity)).toBeNull(); // 2 s: no tick at 2 (that's when the pose comes up), only at 1
+    expect(dueTick(0.95, 2, Infinity)).toBe(1);
+    expect(dueTick(5.5, 6, Infinity)).toBeNull();
+    expect(dueTick(1.5, 6, Infinity)).toBe(2); // a check late past 3 and 2: only 2, not both
+  });
+  it('tries every 0.2 s from 1.5 s before the start to 3 s after, inside the recording', () => {
+    expect(matchTimes(5, 20)).toEqual(Array.from({ length: 23 }, (_, k) => Math.round((3.5 + k * 0.2) * 1000) / 1000));
+    expect(matchTimes(0.4, 20)[0]).toBe(0);
+    expect(matchTimes(0.4, 20).at(-1)).toBe(3.4);
+    expect(matchTimes(9, 10).at(-1)).toBeLessThanOrEqual(9.9);
+    expect(matchTimes(9, 10).at(-1)).toBeGreaterThan(9.6);
+    expect(matchTimes(0, 0)).toEqual([]);
+  });
+  // A 24 × 32 grey grid: a gradient (a wall lit from one side) and a bright block (him) from column x.
+  const W = 24, H = 32;
+  const scene = (x: number, gain = 1) => Float32Array.from({ length: W * H }, (_, i) => {
+    const c = i % W, r = Math.floor(i / W);
+    return gain * (c >= x && c < x + 6 && r >= 6 && r < 28 ? 220 : 40 + c * 3);
+  });
+  it('picks the frame he stands in the same place in', () => {
+    const frames = [0, 2, 4, 6, 8, 10].map((x, k) => ({ at: k * 0.2, px: scene(x) }));
+    expect(bestMatch(frames, scene(6))).toBeCloseTo(0.6, 5);
+    expect(bestMatch(frames, scene(10))).toBeCloseTo(1, 5);
+    expect(bestMatch(frames, scene(0))).toBe(0);
+    expect(bestMatch([...frames, { at: 2, px: scene(6) }], scene(6))).toBeCloseTo(0.6, 5); // a tie: the earlier
+    expect(bestMatch([], scene(6))).toBeNull();
+  });
+  it('the light being darker or brighter doesn’t count against the right frame', () => {
+    expect(matchScore(scene(6, 0.6), scene(6))).toBeCloseTo(0, 5);
+    // A frame a column off at the ghost's light against the right one in a room 40 % darker: the darker one wins.
+    expect(bestMatch([{ at: 1, px: scene(7) }, { at: 2, px: scene(6, 0.6) }], scene(6))).toBe(2);
+    expect(bestMatch([{ at: 1, px: scene(7) }, { at: 2, px: scene(6, 1.1) }], scene(6))).toBe(2);
+    expect(matchScore(new Float32Array(4), new Float32Array(4))).toBe(0); // black on black: no NaN
+  });
+  it('grey is the luma of each RGBA pixel', () => {
+    const g = Array.from(grey([255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255]));
+    expect(g).toHaveLength(3);
+    expect(g[0]).toBeCloseTo(255, 3);
+    expect(g[1]).toBe(0);
+    expect(g[2]).toBeCloseTo(76.245, 3);
   });
 });
