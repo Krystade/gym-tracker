@@ -41,8 +41,8 @@ body { overflow-x: clip; }
 body { overscroll-behavior-y: none; }
 /* A long-press on a label, button, card, sprite or chart shouldn't select it, grey it or raise iOS's Copy / Look Up bar or
    image preview. Set on every element, not left to inherit from body (owner's 13 mini, 2026-11-12: holding still selected and
-   highlighted), so portalled sheets, SVG and images get it too; pictures can't be lifted out to drag either. Fields and what
-   people wrote to each other (messages, board posts) stay selectable, a ping's lone emoji not; fields get an explicit `text`,
+   highlighted), so portalled sheets, SVG and images get it too; pictures can't be lifted out to drag either. Fields and board
+   posts stay selectable, a thread's bubbles not (a hold there is its reactions; its menu's Copy copies); fields get an explicit `text`,
    since WebKit can refuse focus or the caret in an input that inherits `none`.
    And no double-tap zoom anywhere (`manipulation`: pan and pinch only), so two quick taps are two taps: a ping tapped again
    and again sends each one. Not inherited, so on every element too; a stricter touch-action further down still wins. */
@@ -51,10 +51,9 @@ body { overscroll-behavior-y: none; }
   touch-action: manipulation;
 }
 img, svg, canvas, video { -webkit-user-drag: none; }
-input, textarea, [contenteditable]:not([contenteditable=false]), [contenteditable]:not([contenteditable=false]) *, .bubble-text, .bd-text, .rv-text {
+input, textarea, [contenteditable]:not([contenteditable=false]), [contenteditable]:not([contenteditable=false]) *, .bd-text, .rv-text {
   -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
 }
-.bubble.ping .bubble-text { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* The large title: one per screen. */
 h1 { font-size: var(--fs-title); line-height: 41px; font-weight: 700; letter-spacing: -0.01em; margin: 4px 0 16px; }
 p { margin: 6px 0; }
@@ -1185,9 +1184,11 @@ html.sheet-lock { overflow: hidden; overscroll-behavior: none; }
 .sheet-menu .mini { border-radius: var(--r-pill); }
 /* A full thread gives way, never what’s under it: a "Sent" line (which hides its overflow to fold away) was squeezed and cut. */
 .thread-sheet > :not(.thread) { flex-shrink: 0; }
-.thread { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+/* Sideways it's clipped: a bubble swiped to reply runs off its edge, and its reply chip comes in from there. Its width is what a
+   quote is measured against (cqw). */
+.thread { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 auto; min-height: 96px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
 /* Theirs on the fill, mine an opaque accent fill with accent-ink words: never the accent mixed into the dark. */
-.bubble { max-width: 82%; padding: 8px 14px; border-radius: var(--r-bubble); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 22px; }
+.bubble { position: relative; max-width: 82%; padding: 8px 14px; border-radius: var(--r-bubble); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 22px; }
 .bubble.theirs { align-self: flex-start; background: var(--fill); border-bottom-left-radius: 6px; }
 .bubble.mine { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 6px; }
 .bubble time { font-size: var(--fs-xs); margin-left: auto; }
@@ -1273,6 +1274,107 @@ html.sheet-lock { overflow: hidden; overscroll-behavior: none; }
 .bubble.mine.sticker .bubble-actions { justify-content: flex-end; }
 .bubble.sticker .bubble-actions .mini.sticker-fav { gap: 6px; padding: 0 16px 0 12px; border-radius: var(--r-pill); background: var(--fill); color: var(--text); }
 .bubble.sticker .bubble-actions .mini.sticker-fav[aria-pressed='true'] { color: var(--accent-text); }
+
+/* ── Reactions and replies (owner's mockup A, 2026-12-07) ── */
+/* Held (ui/useBubbleGestures): the bubble grows a little about its outer side until the menu opens; under reduced motion it
+   only lightens. Swiped: it follows the finger (--swipe) and springs back when let go. */
+.bubble.theirs { transform-origin: left center; }
+.bubble.mine { transform-origin: right center; }
+.bubble[data-pressing] { scale: 1.04; transition: scale 300ms var(--out); }
+.bubble[data-swiping] { translate: var(--swipe, 0px) 0; }
+.bubble[data-settling] { transition: translate 220ms var(--out); }
+/* While it's held its lifted copy shows over the scrim, so it isn't there twice. */
+.bubble[data-lifted] { visibility: hidden; }
+/* The reply chip, just off the bubble's left and moving with it: it fills in as the swipe nears SWIPE_AT, on the accent once
+   it's there (let go then, it's a reply). */
+.swipe-chip {
+  position: absolute; top: 50%; left: -44px; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--fill); color: var(--text-2); opacity: var(--swipe-p, 0); pointer-events: none;
+}
+.bubble.mine .swipe-chip { color: var(--text-2); }
+.bubble[data-armed] .swipe-chip { background: var(--accent); color: var(--accent-ink); }
+/* Reactions: a pill on the bubble's top inner corner (theirs: its right, mine: its left), each one's emoji on a 28px chip ringed in
+   the sheet's colour, yours on the accent; the bubble moves down to make room. It reaches no lower than the bubble's top padding, so
+   a long first line runs under it untouched. */
+.bubble.reacted { margin-top: 18px; }
+.bubble-reactions { position: absolute; top: -20px; display: flex; gap: 2px; pointer-events: none; }
+.bubble.theirs .bubble-reactions { right: -12px; }
+.bubble.mine .bubble-reactions { left: -12px; flex-direction: row-reverse; }
+.rx {
+  min-width: 28px; height: 28px; padding: 0 4px; border-radius: var(--r-pill); display: grid; place-items: center;
+  background: var(--fill-2); box-shadow: 0 0 0 2px var(--surface-2); font-size: 15px; line-height: 1;
+}
+.rx.me { background: var(--accent); }
+/* A reply's quote: what it answers, one faded line above it on its outer side, joined to it by a short line; tapped, the thread
+   goes to the original. Its button reaches 8px further up and down than it shows. */
+.bubble.replied { margin-top: 40px; }
+.bubble.replied.reacted { margin-top: 60px; }
+.bubble-quote {
+  position: absolute; bottom: calc(100% + 6px); min-height: 0; width: max-content; max-width: 70cqw; padding: 6px 12px; border-radius: 16px;
+  background: var(--fill); color: var(--text-2); opacity: 0.75; font-size: 14px; line-height: 18px; font-weight: 400;
+  display: block; white-space: nowrap; overflow: visible; text-align: left;
+}
+.bubble.replied.reacted .bubble-quote { bottom: calc(100% + 26px); }
+.bubble.theirs .bubble-quote { left: 0; }
+.bubble.mine .bubble-quote { right: 0; }
+.bubble-quote > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.bubble-quote::before { content: ''; position: absolute; top: 100%; width: 2px; height: 6px; background: var(--fill-2); }
+.bubble.replied.reacted .bubble-quote::before { height: 26px; }
+.bubble.theirs .bubble-quote::before { left: 18px; }
+.bubble.mine .bubble-quote::before { right: 18px; }
+.bubble-quote::after { content: ''; position: absolute; inset: -8px 0; }
+.bubble-quote:active:not(:disabled) { transform: none; }
+/* The original, gone to from a quote: lit for a moment. */
+@keyframes bubble-flash { 0%, 30% { filter: brightness(1.45); } 100% { filter: none; } }
+.bubble.flash { animation: bubble-flash 1200ms ease-out; }
+/* The keyboard's way to a bubble's reactions and menu: shown while it has focus, over the bubble's top corner. */
+.bubble .bubble-more:focus { z-index: 1; min-height: 32px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+/* What a message being written answers, above the pings: who, and the quote, on one line each; ✕ drops it. */
+.reply-bar {
+  position: relative; display: flex; align-items: center; gap: 4px; padding: 6px 0 6px 20px; border-radius: var(--r-lg); background: var(--fill);
+}
+.reply-bar::before { content: ''; position: absolute; left: 9px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--accent); }
+.rb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rb-text b, .rb-quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-text b { font-size: var(--fs-sm); line-height: 18px; font-weight: 600; color: var(--accent-text); }
+.rb-quote { font-size: var(--fs-sub); line-height: 20px; color: var(--text-2); }
+.reply-bar .rb-cancel { flex: none; }
+/* A held bubble's menu (ui/BubbleMenu): over the sheet only, which dims under it (opaque enough to read apart, and no blur). */
+.bm-layer { position: absolute; inset: 0; z-index: 3; border-radius: inherit; }
+.bm-scrim { position: absolute; inset: 0; border-radius: inherit; background: rgb(9 10 12 / 0.78); touch-action: none; }
+.bm-lift { position: absolute; margin: 0; max-width: none; overflow: hidden; pointer-events: none; box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); }
+.bm-lift.ping, .bm-lift.sticker { box-shadow: none; }
+.bm-lift.theirs { transform-origin: left center; }
+.bm-lift.mine { transform-origin: right center; }
+.bm-bar {
+  position: absolute; width: 282px; height: 52px; padding: 4px; display: flex; gap: 2px; border-radius: var(--r-pill);
+  background: var(--fill); box-shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+}
+.bm-react { width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none; border-radius: 50%; background: none; font-size: 26px; line-height: 1; }
+.bm-react[aria-pressed='true'] { background: var(--accent); }
+.bm-menu {
+  position: absolute; width: 220px; display: flex; flex-direction: column; border-radius: var(--r-lg); overflow: hidden;
+  background: var(--fill); box-shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+}
+.bm-item {
+  height: 48px; min-height: 48px; padding: 0 16px; justify-content: space-between; border-radius: 0; background: none;
+  font-size: var(--fs-body); font-weight: 400;
+}
+.bm-item + .bm-item { box-shadow: inset 0 1px 0 var(--hairline); }
+.bm-item .ic { color: var(--text-2); }
+.bm-item[aria-pressed='true'] .ic { color: var(--accent-text); }
+.bm-item:active:not(:disabled), .bm-react:active:not(:disabled) { transform: none; filter: none; background: var(--fill-2); }
+@keyframes bm-pop { from { opacity: 0; scale: 0.92; } }
+.bm-scrim { animation: fade-in 160ms ease-out both; }
+.bm-bar, .bm-menu { animation: bm-pop 180ms var(--out) both; }
+.bm-bar { transform-origin: center bottom; }
+.bm-menu { transform-origin: center top; }
+@media (prefers-reduced-motion: reduce) {
+  .bubble[data-pressing] { scale: none; filter: brightness(1.2); transition: none; }
+  .bubble[data-settling] { transition: none; }
+  .bubble.flash { animation: none; outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  .bm-scrim, .bm-bar, .bm-menu { animation: none; }
+}
 .compose .add-sticker[aria-expanded='true'] { background: var(--fill); color: var(--accent-text); }
 
 /* Your stickers, in the keyboard's place under the box (ui/StickerDrawer): a well a shade darker than the sheet, about a

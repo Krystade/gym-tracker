@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cloudError, loadCloud } from '../cloud/firebase';
-import { blockFriend, clearSentGym, friendState, markRead, removeFriend, sendMessage, sendPing, sendSticker, setMuted } from '../cloud/friends';
-import { MAX_MESSAGE, messageOk, PRESET_KEYS, PRESETS, shortAgo, type PresetKey } from '../domain/messages';
-import { patchFriendCache, peekFriendCache, readLocally, refreshThread, useFriendCache } from '../state/friendCache';
+import { blockFriend, clearSentGym, friendState, markRead, removeFriend, sendMessage, sendPing, sendReaction, sendSticker, setMuted, type ReplyTo } from '../cloud/friends';
+import {
+  MAX_MESSAGE, messageOk, nextReaction, PRESET_KEYS, PRESETS, quoteOf, reactionEmoji, shortAgo, type PresetKey, type ReactionKey, type ThreadItem,
+} from '../domain/messages';
+import { notePing, patchFriendCache, peekFriendCache, readLocally, refreshThread, useFriendCache, useFriendTags } from '../state/friendCache';
 import { copyGym } from '../domain/share';
 import { useMinute } from '../state/clock';
 import type { GymsStore } from '../state/useGyms';
@@ -15,6 +17,8 @@ import { MessageBox, readBox, writeBox } from './MessageBox';
 import { rankOf, recentRow, stickerId } from '../domain/stickerLibrary';
 import { keepStickers, setFavourite, useStickers } from '../state/stickers';
 import { StickerDrawer } from './StickerDrawer';
+import { BubbleMenu, type MenuAction } from './BubbleMenu';
+import { useBubbleGestures } from './useBubbleGestures';
 
 /** The friend a thread is with: from a row (name known) or a notification (uid alone). */
 export interface ThreadWith { uid: string; name?: string }
@@ -37,6 +41,23 @@ const whyNot = (e: unknown) => {
   const x = e as { plain?: boolean; short?: string; message?: string; code?: string };
   return x.short ?? (x.plain ? x.message! : `Couldn’t send${x.code ? ` (${x.code})` : ''}. Try again.`);
 };
+/** What the next message or sticker answers: the item (and whether it's yours), and the quote it keeps of it. */
+type Reply = { id: string; mine: boolean; q: string };
+const replyTo = (r: Reply | null): ReplyTo | null => (r ? { re: r.id, q: r.q } : null);
+/** How long a quoted message, scrolled to, stays lit. */
+const FLASH_MS = 1200;
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Text onto the clipboard: the Clipboard API, else a hidden field and copy (an older WebKit). */
+async function toClipboard(t: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* below */ }
+  const ta = document.createElement('textarea');
+  ta.value = t;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.append(ta);
+  ta.select();
+  try { return document.execCommand('copy'); } catch { return false; } finally { ta.remove(); }
+}
 
 /**
  * Pings and messages with one friend, in a sheet from the bottom (never a centred modal: the board stays visible above
@@ -57,6 +78,13 @@ const whyNot = (e: unknown) => {
  * A sticker sent from the box stays there, marked as sending, until the server has it (owner, 2026-11-12: one let go at the tap
  * "looked good" and never came, and nothing said so); one not sent stays with the line saying why. A send that takes a while
  * says "Sending…"; one with no answer fails (cloud/friends SEND_WAIT_MS), and words that didn't go come back to the box.
+ *
+ * Reactions and replies (owner's mockup A, 2026-12-07, as iMessage has them): a message, sticker or ping held 0.4 s (it grows a
+ * little as it's held; never a gym card) opens ui/BubbleMenu: the six reactions above it, Reply and Copy (Favourite for a sticker)
+ * below. One reaction each per item: another swaps it, the same again takes it back; they show as badges on the bubble's top corner,
+ * yours on the accent. A swipe right on a bubble (ui/useBubbleGestures), or Reply, sets "Replying to" above the pings: the next
+ * message or sticker answers it, and shows a quote of it above its bubble (a tap scrolls to the original and lights it up).
+ * Each bubble has a screen reader's and keyboard's way in too (its "React or reply" button, or the context menu).
  */
 export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }: {
   me: string; friend: ThreadWith; gyms: GymsStore; onClose: () => void; onViewLog: (f: { uid: string; name: string }) => void; onChanged: () => void;
@@ -113,6 +141,28 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
   const drawerId = useId();
   /** The sticker in the thread tapped for its Favourite (its item's id). */
   const [picked, setPicked] = useState<string | null>(null);
+  /** The bubble held for its reactions and menu: its item, its element, and whether the keyboard opened it (focus goes in). */
+  const [held, setHeldState] = useState<{ id: string; li: HTMLElement; keys: boolean } | null>(null);
+  const heldRef = useRef(held);
+  const setHeld = (h: typeof held) => { heldRef.current = h; setHeldState(h); };
+  /** What the next message or sticker answers; in a ref too, so two quick sends can't both take it. */
+  const [reply, setReplyState] = useState<Reply | null>(null);
+  const replyRef = useRef<Reply | null>(null);
+  const setReply = (r: Reply | null | ((x: Reply | null) => Reply | null)) => {
+    const next = typeof r === 'function' ? r(replyRef.current) : r;
+    replyRef.current = next;
+    setReplyState(next);
+  };
+  /** The reply, taken by the send that carries it. */
+  const takeReply = () => { const r = replyRef.current; if (r) setReply(null); return r; };
+  /** Your reactions as tapped, shown at once, until the send of each is done (null: taken back). */
+  const [tapped, setTapped] = useState<Record<string, ReactionKey | null>>({});
+  /** The item a quote scrolled to, lit for a moment. */
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  /** The thread scrolled to its newest (so what makes it shorter, the reply line, keeps the newest in view). */
+  const atEnd = useRef(true);
   const { armed, arm, tap, settling } = useArmed<'remove' | 'block'>();
   const box = useSheet<HTMLElement>(onClose);
   const list = useRef<HTMLOListElement>(null);
@@ -142,8 +192,12 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
     navigator.serviceWorker?.addEventListener('message', onMsg);
     return () => { document.removeEventListener('visibilitychange', onVis); navigator.serviceWorker?.removeEventListener('message', onMsg); };
   }, [load]);
-  // The newest at the bottom, in view; again as the drawer takes the keyboard's place or gives it back (the thread shorter or taller).
-  useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [items, drawer]);
+  // The newest at the bottom, in view, when something new comes (not when a reaction changes one higher up); again as the drawer
+  // takes the keyboard's place or gives it back (the thread shorter or taller).
+  const newest = `${items?.length ?? -1}:${items?.at(-1)?.id ?? ''}`;
+  useEffect(() => { const el = list.current; if (el) { el.scrollTop = el.scrollHeight; atEnd.current = true; } }, [newest, drawer]);
+  // The reply line coming or going makes the thread shorter or taller: one at its newest stays there.
+  useLayoutEffect(() => { const el = list.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [!!reply]); // eslint-disable-line react-hooks/exhaustive-deps
   // A sticker's Favourite, shown under the last one, is scrolled into the thread's view (the list alone: never the page under it).
   useEffect(() => {
     const el = list.current, chip = el?.querySelector('.sticker-fav');
@@ -152,10 +206,11 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
     if (over > 0) el.scrollTop += over + 4;
   }, [picked]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Escape closes what's on top: a held bubble's menu, else the sheet.
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (heldRef.current) setHeld(null); else onClose(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const label = useFriendLabel(me);
   const who = name ? label(friend.uid, name, dn) : 'them';
@@ -164,6 +219,7 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
   const queue = useRef<Promise<void>>(Promise.resolve());
   const run = useRef({ waiting: 0, stop: false, last: '', same: 0, n: 0 });
   // `undo`: what puts it back when it doesn't go, refused or dropped from a stopped run (the sheet closed: kept for its next open).
+  // `done` '': nothing to say once it's gone (a reaction: the badge says it), only a "Sending…" to take away.
   const send = (f: () => Promise<unknown>, done: string, undo?: () => void) => {
     const r = run.current;
     r.waiting++;
@@ -173,6 +229,7 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
         if (r.stop) { undo?.(); return; }
         slow = setTimeout(() => { if (alive.current) setMsg({ ok: true, text: 'Sending…', n: ++r.n }); }, SLOW_MS);
         await f();
+        if (!done) { setMsg((m) => (m?.text === 'Sending…' ? null : m)); return; }
         r.same = r.last === done ? r.same + 1 : 1;
         r.last = done;
         setMsg({ ok: true, text: r.same > 1 ? `${done} ×${r.same}` : done, fades: true, n: ++r.n });
@@ -192,12 +249,18 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
     if (show) setRowRank((r) => { if (!r) return r; const m = new Map(r); m.delete(stickerId(st)); return m; });
   };
   // From the box: it stays there until the server has it, then goes; not sent, it stays (or comes back, if taken out meanwhile).
-  const sticker = (st: string, fromBox = false) => {
+  // `rep`: what it answers (the reply line, taken); not sent, the line comes back unless another's been set.
+  const sticker = (st: string, fromBox = false, rep: Reply | null = takeReply()) => {
     if (fromBox) { going.current = st; setOutgoing(st); }
     const ended = () => { if (fromBox && going.current === st) { going.current = null; setOutgoing(null); } };
-    const undo = () => { ended(); if (!fromBox) return; if (alive.current) setPending((p) => p ?? st); else noteUnsent(key, { sticker: st }); };
+    const undo = () => {
+      ended();
+      if (rep && alive.current) setReply((x) => x ?? rep);
+      if (!fromBox) return;
+      if (alive.current) setPending((p) => p ?? st); else noteUnsent(key, { sticker: st });
+    };
     send(async () => {
-      await sendSticker(await loadCloud(), me, friend.uid, st);
+      await sendSticker(await loadCloud(), me, friend.uid, st, replyTo(rep));
       ended();
       if (fromBox) setPending((p) => (p === st ? null : p));
       remember(st, fromBox);
@@ -209,13 +272,17 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
   };
   // The box empties as it's sent, so a second tap on Send can't send the words twice; refused, they come back if it's still empty.
   const put = (t: string) => { setText(t); writeBox(field.current, t); };
+  // A reply goes with the first of what Send sends (the sticker, when there's one): one answer, one quote.
   const submit = () => {
     const t = text;
     if (pending && going.current !== pending) sticker(pending, true);
     if (!messageOk(t)) return;
     put('');
-    send(async () => sendMessage(await loadCloud(), me, friend.uid, t), 'Sent', () => {
-      if (!alive.current) noteUnsent(key, { text: t }); else if (!readBox(field.current)) put(t);
+    const rep = takeReply();
+    send(async () => sendMessage(await loadCloud(), me, friend.uid, t, replyTo(rep)), 'Sent', () => {
+      if (!alive.current) { noteUnsent(key, { text: t }); return; }
+      if (!readBox(field.current)) put(t);
+      if (rep) setReply((x) => x ?? rep);
     });
   };
   // What a send left when its sheet closed before it failed: back in the box, with why.
@@ -256,9 +323,92 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
   const n = text.length, can = state?.friend !== false;
   const line = msg && <p key={msg.n} role={msg.ok ? 'status' : 'alert'} className={msg.ok ? `ok small${msg.fades ? ' fades' : ''}` : 'warn small'}>{msg.text}</p>;
 
+  // ---- Reactions and replies ----
+  /** Bubbles take a hold or a swipe while you can still message them. */
+  const acts = can && !!state && !!items?.length;
+  const tags = useFriendTags(me);
+  /** Them in a few characters, for a quote and the reply line: your tag, their display name, else @username. */
+  const short = tags[friend.uid] || dn || (name ? `@${name}` : 'them');
+  const byId = (id: string) => items?.find((i) => i.id === id);
+  /** Your reaction on an item as it shows: as tapped, until that send is done. */
+  const yours = (i: ThreadItem) => (i.id in tapped ? tapped[i.id] ?? undefined : i.r?.me);
+  /** Whose an item a reply quotes was, when it's still known (in the thread, or among what's kept of it): true, yours. */
+  const quotedMine = (re: string): boolean | null => {
+    const i = byId(re);
+    if (i) return i.mine;
+    if (kept?.mine?.some((d) => d.id === re)) return true;
+    return cache?.inbox?.items.some((d) => d.id === re && d.from === friend.uid) ? false : null;
+  };
+  const open = (id: string, li: HTMLElement, keys: boolean) => {
+    if (heldRef.current?.id === id || !byId(id)) return;
+    setPicked(null);
+    setHeld({ id, li, keys });
+  };
+  useBubbleGestures(list, {
+    hold: (id, li) => open(id, li, false),
+    reply: (id) => { const i = byId(id); if (i) startReply(i); },
+  }, acts);
+  // A held item that's gone (cleared, or the thread read again without it) takes its menu with it.
+  useEffect(() => { if (held && !items?.some((i) => i.id === held.id)) setHeld(null); }, [items, held]); // eslint-disable-line react-hooks/exhaustive-deps
+  const react = (i: ThreadItem, k: ReactionKey) => {
+    const next = nextReaction(yours(i), k);
+    setHeld(null);
+    setTapped((m) => ({ ...m, [i.id]: next }));
+    const done = () => setTapped(({ [i.id]: _gone, ...m }) => m);
+    // Kept at once in the thread as read, after any earlier one of yours on it (whatever this phone's clock says).
+    const after = Math.max(0, ...(kept?.mine ?? []).filter((d) => d.kind === 'r' && d.re === i.id).map((d) => d.at)) + 1;
+    send(async () => {
+      const id = await sendReaction(await loadCloud(), me, friend.uid, i.id, next);
+      await notePing(me, friend.uid, { id, from: me, kind: 'r', re: i.id, ...(next && { e: next }), at: Math.max(Date.now(), after) });
+      done();
+    }, '', done);
+  };
+  const copy = async (t: string) => {
+    setHeld(null);
+    const ok = await toClipboard(t);
+    setMsg(ok ? { ok: true, text: 'Copied.', fades: true, n: Date.now() } : { ok: false, text: 'Couldn’t copy that. Try again.', n: Date.now() });
+  };
+  /** Reply to `i`: the line above the pings, and the box ready to type (the keyboard up, the drawer folded away). */
+  const startReply = (i: ThreadItem) => {
+    setHeld(null);
+    setPicked(null);
+    setReply({ id: i.id, mine: i.mine, q: quoteOf(i) });
+    const f = field.current;
+    if (!f) return;
+    f.focus();
+    const sel = getSelection();
+    if (sel && f.contains(sel.anchorNode) === false) { sel.selectAllChildren(f); sel.collapseToEnd(); }
+  };
+  /** A quote tapped: the item it quotes into the thread's view, lit for a moment; one no longer in the thread, nothing. */
+  const jump = (re: string) => {
+    const el = list.current, li = el?.querySelector<HTMLElement>(`li[data-id="${CSS.escape(re)}"]`);
+    if (!el || !li) return;
+    const a = el.getBoundingClientRect(), b = li.getBoundingClientRect();
+    el.scrollTo({ top: el.scrollTop + (b.top - a.top) - (a.height - b.height) / 2, behavior: still() ? 'instant' : 'smooth' });
+    clearTimeout(flashTimer.current);
+    setFlash(re);
+    flashTimer.current = setTimeout(() => setFlash(null), FLASH_MS);
+  };
+  /** A bubble's look, for it and its lifted copy: whose, and a ping's or sticker's own. */
+  const look = (i: ThreadItem) => `bubble ${i.mine ? 'mine' : 'theirs'}${i.kind === 'p' ? ' ping' : i.sticker ? ' sticker' : ''}`;
+  /** What's in the bubble, as its lifted copy shows it: the words, or the sticker as the thread shows it; and its time. */
+  const liftedBody = (i: ThreadItem): ReactNode => (<>
+    {i.sticker ? <span className="sticker-hit"><img className="sticker-img" src={i.sticker} alt="" draggable={false} /></span> : <span className="bubble-text">{i.text}</span>}
+    <time className="muted">{shortAgo(i.at, Date.now())}</time>
+  </>);
+  const menuFor = (i: ThreadItem): MenuAction[] => {
+    const id = i.sticker ? stickerId(i.sticker) : '', on = !!i.sticker && !!lib?.some((x) => x.id === id && x.fav != null);
+    return [
+      { label: 'Reply', icon: 'reply', onClick: () => startReply(i) },
+      i.sticker ? { label: 'Favourite', icon: on ? 'star-on' : 'star', pressed: on, onClick: () => { setHeld(null); favourite(i.sticker!, !on); } }
+        : { label: 'Copy', icon: 'copy', onClick: () => void copy(i.text) },
+    ];
+  };
+  const heldItem = held ? byId(held.id) : undefined;
+
   return (
     <>
-      <div className="sheet-backdrop" aria-hidden="true" onClick={onClose} />
+      <div className="sheet-backdrop" aria-hidden="true" onClick={() => (heldRef.current ? setHeld(null) : onClose())} />
       <section ref={box} className="sheet thread-sheet" role="dialog" aria-modal="true" aria-label={`Messages with ${who}`}>
         <header className="sheet-head">
           <span className="avatar" aria-hidden="true">{initials(dn || name || '?')}</span>
@@ -283,13 +433,25 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
           </div>
         )}
         {menu && state?.friend && name && <FriendTagEditor me={me} friend={{ uid: friend.uid, name }} />}
-        <ol ref={list} className="thread" aria-label="Messages">
+        <ol ref={list} className="thread" aria-label="Messages" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 4; }}>
           {items == null ? <li className="muted small">Loading…</li>
             : !items.length ? <li className="muted small thread-empty">{can ? `Nothing yet. Send ${who} a ping.` : 'Nothing here.'}</li>
             : items.map((i) => {
               const g = i.kind === 'gym' ? gymRow(i.id) : undefined;
+              const gym = i.kind === 'gym';
+              const rMe = reactionEmoji(yours(i)), rThem = reactionEmoji(i.r?.them);
+              const qMine = i.re && i.q ? quotedMine(i.re) : null;
+              const quoted = i.re && i.q ? `${qMine === false ? `${short}: ` : ''}${i.q}` : '';
               return (
-                <li key={i.id} className={`bubble ${i.mine ? 'mine' : 'theirs'}${i.kind === 'p' ? ' ping' : i.sticker ? ' sticker' : ''}`}>
+                <li key={i.id} data-id={gym ? undefined : i.id}
+                  className={`${look(i)}${quoted ? ' replied' : ''}${rMe || rThem ? ' reacted' : ''}${flash === i.id ? ' flash' : ''}`}
+                  data-lifted={held?.id === i.id || undefined}
+                  onContextMenu={acts && !gym ? (e) => { e.preventDefault(); open(i.id, e.currentTarget, e.currentTarget.contains(document.activeElement)); } : undefined}>
+                  {quoted && (
+                    <button type="button" className="bubble-quote" aria-label={`In reply to ${qMine === false ? short : qMine ? 'you' : 'a message'}: ${i.q}`} onClick={() => jump(i.re!)}>
+                      <span>{quoted}</span>
+                    </button>
+                  )}
                   {g ? (<>
                     <span>Sent you a gym: <b>{g.gym.name}</b></span>
                     <span className="bubble-actions">
@@ -314,10 +476,31 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
                     })()}
                   </>) : <span className="bubble-text">{i.text}</span>}
                   <time className="muted" dateTime={new Date(i.at).toISOString()}>{shortAgo(i.at, Date.now())}</time>
+                  {(rMe || rThem) && (<>
+                    <span className="bubble-reactions" aria-hidden="true">
+                      {rThem && <span className="rx">{rThem}</span>}
+                      {rMe && <span className="rx me">{rMe}</span>}
+                    </span>
+                    <span className="sr-only">{[rMe && `You reacted ${rMe}`, rThem && `${short} reacted ${rThem}`].filter(Boolean).join('. ')}</span>
+                  </>)}
+                  {acts && !gym && (<>
+                    <span className="swipe-chip" aria-hidden="true"><Icon name="reply" size={18} sw={2.25} /></span>
+                    <button type="button" className="sr-only focus-show bubble-more" aria-haspopup="dialog" aria-expanded={held?.id === i.id}
+                      onClick={(e) => open(i.id, e.currentTarget.closest('li')!, true)}>React or reply</button>
+                  </>)}
                 </li>
               );
             })}
         </ol>
+        {can && reply && (
+          <div className="reply-bar" role="group" aria-label={`Replying to ${reply.mine ? 'you' : short}`}>
+            <div className="rb-text">
+              <b>Replying to {reply.mine ? 'you' : short}</b>
+              <span className="rb-quote">{reply.q}</span>
+            </div>
+            <button type="button" className="mini icon rb-cancel" aria-label="Cancel the reply" onClick={() => setReply(null)}><Icon name="close" size={20} /></button>
+          </div>
+        )}
         {can ? (<>
           {!drawer && recent.length > 0 && (
             <div className="recent-stickers" role="group" aria-label="Recent stickers">
@@ -356,6 +539,10 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
           {drawer && <StickerDrawer id={drawerId} uid={me} disabled={!state} onSend={(st) => sticker(st)} onNote={(ok, text) => setMsg({ ok, text, n: Date.now() })} />}
         </>) : state && <p className="muted small">You’re not friends with {who} now, so you can’t message them.</p>}
         {!(can && drawer) && line}
+        {held && heldItem && box.current && (
+          <BubbleMenu key={held.id} sheet={box.current} li={held.li} mine={heldItem.mine} bubbleClass={look(heldItem)} body={liftedBody(heldItem)}
+            current={yours(heldItem)} actions={menuFor(heldItem)} focus={held.keys} onReact={(k) => react(heldItem, k)} onClose={() => setHeld(null)} />
+        )}
       </section>
     </>
   );

@@ -28,6 +28,8 @@ const P = {
   // A sticker: a rounded square with its corner peeled up, and a smile on it.
   sticker: <><path d="M4.75 7.5A2.75 2.75 0 0 1 7.5 4.75h9a2.75 2.75 0 0 1 2.75 2.75v5.25l-6.5 6.5H7.5a2.75 2.75 0 0 1-2.75-2.75z" /><path d="M19.25 12.75h-3.75a2.75 2.75 0 0 0-2.75 2.75v3.75" /><path d="M9 12.25c1.6 1.5 4.4 1.5 6 0" /><circle cx="9.25" cy="9" r="1" fill="currentColor" stroke="none" /><circle cx="14.25" cy="9" r="1" fill="currentColor" stroke="none" /></>,
   send: <path d="M12 18.5V6.5M6.75 11.5 12 6.25l5.25 5.25" />,
+  reply: <><path d="M9.25 14.25 4.75 9.5l4.5-4.75" /><path d="M4.75 9.5h9.5a5 5 0 0 1 5 5v4.75" /></>,
+  copy: <><rect x="8.75" y="8.75" width="11.5" height="11.5" rx="2.5" /><path d="M15.25 5.5V5.25a1.5 1.5 0 0 0-1.5-1.5h-8.5a1.5 1.5 0 0 0-1.5 1.5v8.5a1.5 1.5 0 0 0 1.5 1.5h.25" /></>,
   // A favourite: the five-point star, outlined, and filled once it is one.
   star: <path d="M12 4.25l2.4 4.86 5.35.78-3.87 3.78.91 5.33L12 16.48l-4.79 2.52.91-5.33-3.87-3.78 5.35-.78z" />,
   'star-on': <path d="M12 4.25l2.4 4.86 5.35.78-3.87 3.78.91 5.33L12 16.48l-4.79 2.52.91-5.33-3.87-3.78 5.35-.78z" fill="currentColor" />,
