@@ -1344,6 +1344,9 @@ html.sheet-lock { overflow: hidden; overscroll-behavior: none; }
 .bm-scrim { position: absolute; inset: 0; border-radius: inherit; background: rgb(9 10 12 / 0.78); touch-action: none; }
 .bm-lift { position: absolute; margin: 0; max-width: none; overflow: hidden; pointer-events: none; box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); }
 .bm-lift.ping, .bm-lift.sticker { box-shadow: none; }
+/* A lifted sticker's or ping's time sits on the scrim (#0e0f11 over the sheet), not the sheet: --text-3 there stands out 6.2:1
+   against the thread's 5.2:1, and reads brighter. This grey is --text-3 a shade down, 5.2:1 on the scrim, as it reads in the thread. */
+.bm-lift.ping time, .bm-lift.sticker time { color: #83858d; }
 .bm-lift.theirs { transform-origin: left center; }
 .bm-lift.mine { transform-origin: right center; }
 .bm-bar {
