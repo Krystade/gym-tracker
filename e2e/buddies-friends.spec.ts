@@ -27,7 +27,7 @@ const bud = {
 
 test('a friend’s buddies: their lead on Crew, their roster and points, a buddy read-only, and Side by side with no winner', async ({ browser, request }, info) => {
   test.setTimeout(150_000);
-  const [me, fr] = await Promise.all(['me', 'fr'].map((n) => account(request, `${n}${Math.random().toString(36).slice(2, 8)}`)));
+  const [me, fr] = await Promise.all(['me', 'fr'].map((n) => account(request, `${n}_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 20))));
   const at = new Date(T); at.setHours(17, 0, 0, 0);
   const theirs = session(at, [['Bench Press', [[135, 5], [135, 5]]]]);
   await log(request, fr, theirs, { goal: 2 });
@@ -55,6 +55,8 @@ test('a friend’s buddies: their lead on Crew, their roster and points, a buddy
   const fp = page.getByRole('region', { name: `@${fr.name}`, exact: true });
   const mates = fp.getByRole('region', { name: /buddies/ });
   await expect(mates.getByRole('heading')).toContainText('1,530 points earned');
+  const found: string[] = [];
+  await check(page, info, found, 'friend-buddies-heading', [], '.fb-buddies');
   const strip = mates.getByRole('list').getByRole('button');
   await expect(strip).toHaveCount(2);
   await expect(strip.first()).toHaveAccessibleName(`${defaultName(lead.id)}, Lv 21, lead`);
@@ -70,7 +72,6 @@ test('a friend’s buddies: their lead on Crew, their roster and points, a buddy
   // Only what the app says itself: a random handle can hold "vs" or "win", and so can a buddy's name (Winu).
   const said = [`@${fr.name}`, fr.name, me.name, mine, defaultName(lead.id)].reduce((t, n) => t.replaceAll(n, ' '), (await sbs.textContent())!);
   expect(said).not.toMatch(/win|ahead|lead[s ]|beat|vs/i);
-  const found: string[] = [];
   await check(page, info, found, 'friend-side-by-side', [], '.sbs');
   await page.evaluate(() => { document.querySelector('.sbs')!.scrollIntoView({ block: 'start' }); scrollBy(0, -60); });
   await page.screenshot({ path: `${SHOTS}/side-by-side.png` });
@@ -89,7 +90,7 @@ test('a friend’s buddies: their lead on Crew, their roster and points, a buddy
 
 test('a friend with no buddies yet (or an older app): no chip, no strip, no Side by side', async ({ browser, request }) => {
   test.setTimeout(120_000);
-  const [me, fr] = await Promise.all(['me', 'fr'].map((n) => account(request, `${n}${Math.random().toString(36).slice(2, 8)}`)));
+  const [me, fr] = await Promise.all(['me', 'fr'].map((n) => account(request, `${n}_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 20))));
   const at = new Date(T); at.setHours(17, 0, 0, 0);
   const theirs = session(at, [['Bench Press', [[135, 5]]]]);
   await log(request, fr, theirs, { goal: 2 });

@@ -121,7 +121,7 @@
 .fp-said { min-height: 20px; margin: 6px 0 4px; text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
 .fp-said b { color: var(--text-2); }
 .fp .card { margin-bottom: 12px; padding: 14px; }
-.fp h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; font-size: var(--fs-body); line-height: 22px; font-weight: 600; }
+.fp h2 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; /* a long @name pushes the right-hand note under it, never off the card */ margin: 0; font-size: var(--fs-body); line-height: 22px; font-weight: 600; }
 .fp h2 span { font-size: var(--fs-sm); font-weight: 400; color: var(--text-3); }
 .fp-session-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .fp-session-head .fd-meta { white-space: normal; }
