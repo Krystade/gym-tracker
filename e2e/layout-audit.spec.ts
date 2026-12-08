@@ -1789,7 +1789,8 @@ async function bulk(page: Page, from: string, days: number, per: number) {
     for (let d = 0; d < days; d++) {
       const date = new Date(Date.parse(`${from}T12:00:00Z`) + d * 864e5).toISOString().slice(0, 10);
       for (let k = 0; k < per; k++) {
-        const exercise = lifts[k % lifts.length], setNo = Math.floor(k / lifts.length) + 1, loggedAt = `${date}T17:${String(3 * k).padStart(2, '0')}:00.000Z`;
+        // A set every 3 minutes from 17:00Z, each a real time (240 sets run 12 hours, past 23:59Z: "17:63" was no time at all).
+        const exercise = lifts[k % lifts.length], setNo = Math.floor(k / lifts.length) + 1, loggedAt = new Date(Date.parse(`${date}T17:00:00Z`) + 3 * k * 60e3).toISOString();
         tx.objectStore('sets').put({ id: `sample|${date}|${exercise.toLowerCase()}|${setNo}`, date, seq: Date.parse(loggedAt), loggedAt, exercise, setNo,
           weight: base[k % lifts.length] + 2.5 * Math.floor(d / 14), reps: 8, flags: [], source: 'sample' });
       }
@@ -1881,7 +1882,7 @@ test('Buddies at their longest: a 20-character name in one word, five-digit poin
   clean(found);
 });
 
-test('The daily spin at its biggest: 240-set sessions make three-digit prizes; the card, a spin’s result, the Odds sheet, the slim row', async ({ page }, info) => {
+test('The daily spin at its biggest: 240-set sessions make three-digit prizes; the card, hidden, a spin’s result, the Odds sheet, the slim row', async ({ page }, info) => {
   test.setTimeout(180_000);
   const found: string[] = [];
   await notched(page);
@@ -1899,6 +1900,16 @@ test('The daily spin at its biggest: 240-set sessions make three-digit prizes; t
   await expect(card.locator('.spin-slice.top text')).toHaveText(/^\d{3}$/, { timeout: 60_000 });
   await card.scrollIntoViewIfNeeded();
   await check(page, info, found, 'spin-card');
+  // Hidden before it's spun: one slim row ("Daily spin ready", Spin ›); a tap brings the wheel back.
+  await card.getByRole('button', { name: 'Hide daily spin' }).click();
+  const hidden = page.getByRole('button', { name: /^Daily spin ready/ });
+  await expect(hidden).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await check(page, info, found, 'spin-hidden');
+  await page.screenshot({ path: `screenshots/layout/${info.project.name}/spin-hidden-view.png` });
+  await hidden.click();
+  await expect(card.locator('.spin-slice.top text')).toHaveText(/^\d{3}$/);
+  await card.scrollIntoViewIfNeeded();
   await card.getByRole('button', { name: 'Spin', exact: true }).click();
   await expect(card.locator('.spin-won')).toBeVisible();
   await check(page, info, found, 'spin-result');

@@ -37,6 +37,13 @@ test('before training on a digest week, with a ping and an unseen workout: the f
   await page.evaluate(() => window.scrollTo(0, 0));
   const wheel = page.getByRole('region', { name: 'Daily spin' });
   expect((await wheel.boundingBox())!.y).toBeLessThan((await plan(page).boundingBox())!.y);
+  // Hidden before it's spun (its one slim row): the first lift and its target clear the tab bar as they do once it's spun.
+  await wheel.getByRole('button', { name: 'Hide daily spin' }).click();
+  const hidden = page.getByRole('button', { name: /^Daily spin ready/ });
+  expect((await hidden.boundingBox())!.y).toBeLessThan((await plan(page).boundingBox())!.y);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await firstLiftOnScreen(page);
+  await hidden.click();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await wheel.getByRole('button', { name: 'Spin', exact: true }).click();
   await wheel.getByRole('button', { name: 'Nice' }).click();
@@ -62,7 +69,11 @@ test('before training on a digest week, with a ping and an unseen workout: the f
   await expect(plan(page).getByRole('button', { name: 'Edit plan' })).toBeVisible();
   await expect(plan(page).getByRole('heading', { level: 2 })).toHaveText(/Day [ABC] · \d+ sets · ≈ \d+ min/);
 
-  // S1: the first planned lift's name and target, whole, between the notch and the tab bar, without a scroll.
+  await firstLiftOnScreen(page);
+});
+
+/** S1: the first planned lift's name and target, whole, between the notch and the tab bar, without a scroll. */
+async function firstLiftOnScreen(page: Page) {
   expect(await page.evaluate(() => scrollY)).toBe(0);
   const first = rows(page).first().locator('.plan-name');
   const target = first.locator('> .muted').last();
@@ -73,7 +84,7 @@ test('before training on a digest week, with a ping and an unseen workout: the f
     expect(b.y, 'below the notch').toBeGreaterThanOrEqual(TOP);
     expect(b.y + b.height, `${await el.innerText()}: above the tab bar at ${bar.y}`).toBeLessThanOrEqual(bar.y);
   }
-});
+}
 
 async function phone(page: Page) {
   await page.clock.install({ time: T });

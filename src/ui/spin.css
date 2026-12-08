@@ -6,7 +6,12 @@
 .spin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .spin-head h2 { margin: 0; font-size: var(--fs-body); line-height: 22px; font-weight: 700; }
 .spin-head .spin-sub { display: block; margin: 2px 0 0; line-height: 18px; }
-button.spin-odds-btn { flex: none; gap: 0; min-height: 44px; margin: -8px -8px -8px 0; padding: 0 4px 0 12px; background: none; color: var(--accent-text); font-size: var(--fs-sub); font-weight: 600; }
+/* Its head's actions, as Ready's: the chevron that hides the card (pointing up, the way it folds), then Odds ›; each a 44 px
+   target reaching into the card's padding. */
+.spin-acts { flex: none; display: flex; align-items: center; margin: -8px -8px -8px 0; }
+button.spin-odds-btn { gap: 0; min-height: 44px; padding: 0 4px 0 12px; background: none; color: var(--accent-text); font-size: var(--fs-sub); font-weight: 600; }
+button.spin-hide { min-width: 44px; min-height: 44px; padding: 0; background: none; color: var(--accent-text); }
+.spin-hide .flip { rotate: 180deg; }
 
 /* The wheel: 8 equal slices turning under a white pointer, the hub and its ring still. */
 .spin-stage { justify-self: center; width: min(100%, 260px); -webkit-tap-highlight-color: transparent; }
@@ -54,6 +59,9 @@ button.spin-go { min-height: 50px; margin: 2px 0 0; border-radius: var(--r-pill)
 .spin-slim-won { flex: none; font-size: var(--fs-sub); line-height: 20px; font-weight: 700; color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .spin-slim-won.buddy { color: #b3abff; }
 .spin-slim-won.acc { color: var(--ok); }
+/* Hidden before it's spun: the same row, a button ("Daily spin ready", Spin ›) that opens the wheel again. */
+button.card.spin-slim { width: 100%; justify-content: flex-start; border-radius: var(--r-group); font-size: var(--fs-sub); font-weight: 400; text-align: left; -webkit-tap-highlight-color: transparent; }
+.spin-slim-go { flex: none; display: inline-flex; align-items: center; margin-right: -4px; font-size: var(--fs-sub); line-height: 20px; font-weight: 600; color: var(--accent-text); }
 
 /* The Odds sheet: each prize, its swatch, its chance. */
 .spin-odds { list-style: none; margin: 0 0 12px; padding: 0; border-radius: var(--r-group); background: var(--surface); }

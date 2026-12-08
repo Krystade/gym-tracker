@@ -7,6 +7,8 @@ import { playSound, soundOn, wakeSound } from './captureSound';
 import { StatsSheet } from './StatsSheet';
 import { Icon } from './icons';
 import { PARTS, pxClass } from './buddies/PullShow';
+import { activeProfileDb } from '../db/db';
+import { getPref, setPref } from '../state/prefs';
 import './spin.css';
 
 // The daily spin on Today (owner 2026-12-07: A's place, B's wheel): a card near the top with the 8-slice wheel, a white pointer,
@@ -14,6 +16,11 @@ import './spin.css';
 // one-line row for the rest of the day (what it paid; one line, so the plan's first lift stays on the first screen). The draw
 // is made first (domain/buddies/spin draw: seeded by the account and the day) and kept at once; the wheel then turns about 3 s, easing out, onto the slice drawn. A peg's click as each slice passes the pointer and a
 // burst on a ticket, through capture's sounds and their on/off choice (ui/captureSound). Reduced motion: it lands at once.
+// Before it's spun the card can be hidden (its head's chevron, as Ready folds): the same slim row, "Daily spin ready" and
+// Spin ›, which a tap opens again. Hidden for the day on this phone (HIDDEN holds the date); the next day it's out again.
+
+/** This phone's pref: the day the unspun card was hidden. */
+const HIDDEN = 'spin:hidden';
 
 const DURATION = 3000;
 const TURNS = 5;
@@ -88,14 +95,28 @@ export function DailySpin({ entries, profile, today, spins, seedKey, onSpin }: {
 }) {
   const [live, setLive] = useState<Live | null>(null);
   const [odds, setOdds] = useState(false);
+  const [owner] = useState(activeProfileDb);
+  const [hiddenOn, setHiddenOn] = useState(() => getPref<string>(owner, HIDDEN));
   const turn = useRef<SVGGElement | null>(null);
   const raf = useRef(0);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   const kept = spins?.[today];
   const full = !!spins && (!!live || !kept);
+  const hidden = full && !live && hiddenOn === today;
   // Learned from the 8 weeks before today: the same all day, so only read while the wheel or its odds are out.
-  const learned = useMemo(() => (full || odds ? wheelOf(entries, profile, today) : null), [full, odds, entries, profile, today]);
+  const learned = useMemo(() => ((full && !hidden) || odds ? wheelOf(entries, profile, today) : null), [full, hidden, odds, entries, profile, today]);
   if (!spins) return null;
+  const hide = (on: boolean) => { const v = on ? today : undefined; setHiddenOn(v); setPref(owner, HIDDEN, v); };
+
+  if (hidden) {
+    return (
+      <button type="button" className="card spin-slim spin-ready" aria-expanded={false} aria-label="Daily spin ready: show the wheel" onClick={() => hide(false)}>
+        <span className="spin-mini" aria-hidden="true" />
+        <span className="spin-slim-label">Daily spin ready</span>
+        <span className="spin-slim-go" aria-hidden="true">Spin<Icon name="chev-right" size={16} sw={2.25} /></span>
+      </button>
+    );
+  }
 
   const spin = () => {
     if (live || kept || seedKey === undefined || !learned) return;
@@ -142,7 +163,10 @@ export function DailySpin({ entries, profile, today, spins, seedKey, onSpin }: {
           <h2>Daily spin</h2>
           <span className="small muted spin-sub">Points or a ticket, once a day</span>
         </div>
-        <button type="button" className="spin-odds-btn" onClick={() => setOdds(true)}>Odds<Icon name="chev-right" size={16} sw={2.25} /></button>
+        <span className="spin-acts">
+          {!live && <button type="button" className="spin-hide" aria-expanded={true} aria-label="Hide daily spin" onClick={() => hide(true)}><Icon name="chev-down" size={18} sw={2} className="flip" /></button>}
+          <button type="button" className="spin-odds-btn" onClick={() => setOdds(true)}>Odds<Icon name="chev-right" size={16} sw={2.25} /></button>
+        </span>
       </div>
       <div className={`spin-stage${live ? '' : ' ready'}`} data-landed={result ? live.slice : undefined} onClick={live ? undefined : spin}>
         {learned && <WheelArt w={learned.wheel} turn={turn} landed={result ? live.slice : null} />}

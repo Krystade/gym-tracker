@@ -137,6 +137,46 @@ test('the daily spin: lands on its slice and pays it, stays spun after a reload 
   await b.context().close();
 });
 
+test('hidden before it’s spun: one slim row for the rest of the day, a tap opens the wheel again, and the next day it’s out again', async ({ page }) => {
+  await silent(page);
+  await page.clock.install({ time: T });
+  await page.goto('/');
+  await goto(page, 'Today');
+  await expect(card(page).getByRole('button', { name: 'Spin', exact: true })).toBeEnabled();
+  const hide = card(page).getByRole('button', { name: 'Hide daily spin' });
+  await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  const box = (await hide.boundingBox())!;
+  expect(Math.min(box.width, box.height), 'a 44 px target').toBeGreaterThanOrEqual(44);
+  // Hidden: the slim row the spun day shows, its words "Daily spin ready" and Spin ›; no wheel.
+  await hide.click();
+  const ready = page.getByRole('button', { name: /^Daily spin ready/ });
+  await expect(ready).toHaveText('Daily spin readySpin');
+  await expect(ready).toHaveAttribute('aria-expanded', 'false');
+  await expect(card(page)).toHaveCount(0);
+  expect((await ready.boundingBox())!.height).toBe(44);
+  // Still hidden after a reload, the same day.
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(ready).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  // A tap on the row: the wheel again, to spin; and it stays out after a reload.
+  await ready.click();
+  await expect(card(page).getByRole('button', { name: 'Spin', exact: true })).toBeEnabled();
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(card(page).getByRole('button', { name: 'Spin', exact: true })).toBeEnabled();
+  // Hidden again, then the next day: out again, unasked.
+  await card(page).getByRole('button', { name: 'Hide daily spin' }).click();
+  await expect(ready).toBeVisible();
+  await page.clock.setSystemTime(new Date(T.getTime() + 864e5));
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(card(page).getByRole('button', { name: 'Spin', exact: true })).toBeEnabled();
+  await expect(ready).toHaveCount(0);
+  // Nothing was played.
+  expect(await heard(page)).toEqual([]);
+});
+
 test('a second phone that spins before it syncs: the account keeps one result for the day, the same draw on both', async ({ browser, request }) => {
   test.setTimeout(150_000);
   const who = await lifter(request);
