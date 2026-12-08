@@ -17,11 +17,14 @@ const openBench = async (page: Page) => {
 const more = (page: Page) => page.getByRole('button', { name: 'Details' });
 
 // 3 sets on a fresh day (no cards above the exercise). Since the next-set line under the sets (5761a8e) a 4th set puts Add set
-// 27 px under an 812 fold at the top of the page.
+// 27 px under an 812 fold at the top of the page. The day's spin is put away first, as its hide does (DailySpin: one slim row once
+// spun or hidden, so the plan's first lift stays on the first screen); the unspun wheel above the plan is the owner's layout.
 test('Add set sits in view after a few sets', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-02T18:00:00') });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
+  await page.getByRole('region', { name: 'Daily spin' }).getByRole('button', { name: 'Hide daily spin' }).click();
+  await expect(page.getByRole('button', { name: /^Daily spin ready/ })).toBeVisible();
   await openBench(page);
   for (const reps of ['10', '9', '8']) await logBench(page, '135', reps);
   await page.evaluate(() => window.scrollTo(0, 0));

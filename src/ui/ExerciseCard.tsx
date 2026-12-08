@@ -37,6 +37,8 @@ import { clearDraft, getDraft, saveDraft } from '../state/drafts';
 import { activeProfileDb } from '../db/db';
 import { setPoints } from '../domain/buddies/points';
 import { switchScrolling } from './switchScroll';
+import { testResult } from '../domain/testResult';
+import { showTestBanner } from './TestBanner';
 
 const TARGET_LEAD: Partial<Record<string, string>> = { increase: 'Go up: ', test: 'From your test: ', carry: 'Estimate: ', hold: 'Hold: ', ease: 'Lighter: ', light: 'Light week: ' };
 /** A target as its card's line says it: kind, each set's reps or sets × reps, and the load ("Go up: 3 × 8+ · 140 lb"). */
@@ -237,6 +239,11 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
     const e = await store.add({ date, exercise, ...rest, gym, ...(at !== undefined && { at: at ? new Date(`${date}T${at}:00`) : null }), target: { weight: sug.weight, reps: aim(counted, sug.weight) ?? sug.reps, sets: sug.sets } });
     if (!e) return false;
     if (e.flags.includes('test')) clearDraft(activeProfileDb(), testKey); // the test is logged: a re-mounted card is a plain one
+    // A test done today: its result in a banner at the top (TestBanner): points, its reading against the recent best, next time.
+    if (isTest(e) && date === realToday) {
+      const r = testResult([...store.entries.filter((x) => x.id !== e.id), e], e, st, { planned: plannedSets, gym });
+      if (r) showTestBanner(r);
+    }
     const n = setPoints(e);
     if (n > 0) setRise({ id: e.id, n });
     // A set done just now starts the rest; one entered for an earlier time or day doesn't. Inside a superset with a lift still to

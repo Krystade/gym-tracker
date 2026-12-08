@@ -132,6 +132,31 @@ button + p, .form-actions + p, .photo-add + p, p.warn { margin-top: 10px; }
 .rest-banner-words span { color: var(--text-2); font-size: var(--fs-sub); overflow-wrap: anywhere; }
 @keyframes rest-banner-in { from { translate: 0 calc(-100% - var(--sat) - 16px); } }
 @media (prefers-reduced-motion: reduce) { .rest-banner { animation: none; } }
+/* A test set's result (ui/TestBanner, the mockup's option B): under the notch for 6 s, its bar running down; a tap keeps it.
+   Just under the rest's banner, which covers it if both are up. Taps land on it only: it is no wider or taller than itself. */
+.test-banner {
+  position: fixed; z-index: 49; top: calc(var(--sat) + 6px); left: calc(16px + var(--sal)); right: calc(16px + var(--sar)); max-width: 480px; margin: 0 auto;
+  display: flex; align-items: center; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--fill); color: var(--text);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); animation: test-banner-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+.test-banner.leaving { animation: test-banner-out 0.24s ease-in both; pointer-events: none; }
+.test-banner .tb-body {
+  flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-height: 0; padding: 0; margin: 0;
+  background: none; border-radius: 0; color: inherit; font: inherit; text-align: left;
+}
+.test-banner button.tb-body:active:not(:disabled) { transform: none; filter: none; }
+.test-banner:has(button.tb-body:active) { filter: brightness(1.12); }
+.tb-big { flex: none; font-size: 26px; line-height: 30px; font-weight: 800; color: var(--ok); font-variant-numeric: tabular-nums; }
+.tb-words { flex: 1; display: grid; min-width: 0; font-size: var(--fs-body); line-height: 22px; }
+.tb-words b { font-weight: 700; overflow-wrap: anywhere; }
+.tb-detail { color: var(--text-2); font-size: var(--fs-sub); line-height: 20px; font-weight: 400; overflow-wrap: anywhere; }
+.tb-bar { display: block; height: 3px; border-radius: 2px; background: var(--fill-2); margin-top: 8px; overflow: hidden; }
+.tb-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left; animation: test-banner-bar linear both; }
+.tb-close { flex: none; width: 44px; height: 44px; min-height: 44px; margin: -10px -12px -10px 0; padding: 0; border-radius: 22px; background: none; color: var(--text-2); }
+@keyframes test-banner-in { from { translate: 0 calc(-100% - var(--sat) - 16px); } }
+@keyframes test-banner-out { to { translate: 0 calc(-100% - var(--sat) - 16px); } }
+@keyframes test-banner-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .test-banner, .test-banner.leaving, .tb-bar i { animation: none; } }
 /* The "?": the bar's leading glyph, a 44px tap round it that reaches into the bar's padding and the gap. */
 .rest-why-btn { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; margin: 0 -8px; padding: 0; background: none; color: var(--accent-text); border-radius: var(--r-pill); }
 .rest-why-btn[aria-expanded='true'] { background: var(--fill); }

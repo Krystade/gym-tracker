@@ -46,6 +46,7 @@ import { ProgramScreen } from './ProgramScreen';
 import { localDate } from '../domain/ids';
 import { TodayScreen } from './TodayScreen';
 import { askForLift, RestBanner } from './RestTimer';
+import { TestBanner } from './TestBanner';
 import { closeSheets } from './useSheet';
 import { LogScreen, isLogView, type LogView } from './LogScreen';
 import { BuddiesScreen, heldOf, nameOf } from './BuddiesScreen';
@@ -204,6 +205,8 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
           (not marked seen: it comes back next time), a past day open on Today; leaving a tab closes what's in it, a pull's show
           or the camera; Today's own pickers go in TodayScreen, as it takes the lift). */}
       <RestBanner onGo={(lift) => { closeSheets(); setThread(null); setViewing(null); setComparing(false); closeAll(); setTour(false); setLogDay(null); setTab('today'); askForLift(lift); }} />
+      {/* A test set's result, over any screen for 6 s (a tap keeps it): ui/TestBanner. */}
+      <TestBanner />
       <nav className="tabs" aria-label="Sections">
         {TABS.map(([t, label]) => (
           <button key={t} data-tour={t} aria-current={current(t) ? 'page' : undefined} onClick={() => { setTab(t); setViewing(null); setComparing(false); if (t === 'today') setLogDay(null); closeAll(); }}>
