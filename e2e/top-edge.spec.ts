@@ -59,14 +59,19 @@ test('every screen gives iOS a full-width fixed strip at the top centre in the p
   // Scrolled: content now runs under the top, and the strip still wins the hit test.
   await page.evaluate(() => scrollTo(0, 300));
   qualifies(await topEdge(page), 'Today, scrolled');
-  // It declares a colour but draws none: the top 12px look the same with it gone.
-  const clip = { x: 0, y: 0, width: 375, height: 12 };
-  const withStrip = await page.screenshot({ clip });
-  await page.addStyleTag({ content: '.ios-edge { display: none !important; }' });
-  const without = await page.screenshot({ clip });
-  expect(withStrip.equals(without), 'the strip paints nothing over the page').toBe(true);
-  await page.evaluate(() => document.querySelectorAll('style').forEach((s) => s.textContent?.includes('.ios-edge { display: none') && s.remove()));
   await page.evaluate(() => scrollTo(0, 0));
+  // It declares a colour but draws none: over a bright block at the top, the top 12px look the same with it gone.
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'under-edge'; d.style.cssText = 'height:40px;background:#f0f'; document.body.prepend(d); });
+  const clip = { x: 0, y: 0, width: 375, height: 12 };
+  const hide = '.ios-edge { display: none !important; }';
+  await expect.poll(async () => {
+    const withStrip = await page.screenshot({ clip, animations: 'disabled' });
+    const tag = await page.addStyleTag({ content: hide });
+    const without = await page.screenshot({ clip, animations: 'disabled' });
+    await tag.evaluate((s) => s.remove());
+    return withStrip.equals(without);
+  }, { message: 'the strip paints nothing over the page', timeout: 10_000 }).toBe(true);
+  await page.evaluate(() => document.getElementById('under-edge')!.remove());
 
   // A sheet and its dimmer over Today.
   await page.getByRole('button', { name: /^Odds/ }).click();
