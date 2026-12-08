@@ -168,7 +168,7 @@ export function monthsToSync(local: Map<string, LocalMonth>, remoteIndex: Record
 
 /**
  * Everything else that's yours, flattened to one item per key (`profile`, `program`, `day:<date>`, `settings:<lift>`, `alias:<name>`,
- * `gyms`, `tags`, `status`, `achievements`, and Gym Buddies' `buddies`, `buddy-lead`, `buddy-start`, `spend:<id>`), so two phones merge as a union. `seen` holds each item's fingerprint as the last sync left it.
+ * `gyms`, `tags`, `status`, `achievements`, and Gym Buddies' `buddies`, `buddy-lead`, `buddy-start`, `spins`, `spend:<id>`), so two phones merge as a union. `seen` holds each item's fingerprint as the last sync left it.
  */
 export type MetaItems = Record<string, unknown>;
 /** `remove`: items deleted on another phone, to delete on this one too. */

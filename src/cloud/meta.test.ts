@@ -187,3 +187,28 @@ describe('Gym Buddies in the synced settings (plan §16 stage 2)', () => {
     expect((await db.getBuddyPrefs())[b0].name).toBe('B');
   });
 });
+
+describe('the daily spins in the synced settings (domain/buddies/spin)', () => {
+  const a = { day: '2026-12-07', at: 100, won: 'points' as const, pts: 3 }, b = { day: '2026-12-07', at: 50, won: 'acc' as const, pts: 0 };
+  const y = { day: '2026-12-06', at: 10, won: 'buddy' as const, pts: 0 };
+  it('one a day on the phone: a second spin of the day is refused and the first stands', async () => {
+    const db = boundDb('main');
+    expect(await readMeta(db)).not.toHaveProperty('spins');
+    expect(await db.addSpin(a)).toBe(true);
+    expect(await db.addSpin({ ...a, pts: 9, at: 200 })).toBe(false);
+    expect(await db.addSpin(y)).toBe(true);
+    expect(await db.getSpins()).toEqual({ [y.day]: y, [a.day]: a });
+    expect((await readMeta(db)).spins).toEqual({ [y.day]: y, [a.day]: a });
+    expect((await readBuddyMeta(db)).spins).toEqual({ [y.day]: y, [a.day]: a });
+    expect(await boundDb('p2').getSpins()).toEqual({});
+  });
+  it('come down whole as the merge left them (the first spun of a day); one that doesn’t read is skipped', async () => {
+    const db = boundDb('main');
+    await db.addSpin(a);
+    expect(await pull(db, { spins: { [a.day]: b, [y.day]: y } })).toEqual({ pulled: 1, removed: 0, skipped: 0 });
+    expect(await db.getSpins()).toEqual({ [y.day]: y, [a.day]: b });
+    expect(await db.addSpin(a)).toBe(false); // the day is spun: this phone can't add a second
+    expect(await pull(db, { spins: { 'not-a-day': a } })).toEqual({ pulled: 0, removed: 0, skipped: 1 });
+    expect(await db.getSpins()).toEqual({ [y.day]: y, [a.day]: b });
+  });
+});

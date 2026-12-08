@@ -1,5 +1,6 @@
 import { parseSpend } from './gacha';
 import { SLOTS, type Slot } from './roster';
+import { mergeSpins, parseSpins } from './spin';
 import { asDay } from './start';
 
 // What Gym Buddies keeps (plan §16.10 stage 2): everything else is worked out from the log and these. Each is a settings item
@@ -10,6 +11,8 @@ import { asDay } from './start';
 // - `buddy-start`: the day buddies count from (domain/buddies/start), the earliest of the phones'.
 // - `spend:<id>`: one per spend, each with its stored roll (domain/buddies/gacha). Never changed and never deleted, so two
 //   phones' spends add up and a sync never re-rolls one (rule 6).
+// - `spins`: the daily spin's results by day (domain/buddies/spin), one item for all of them; two phones' merge keeps every day
+//   either has, and one result a day (the first spun), so a second phone or a reinstall can't add a second spin to a day.
 // Every one is read as untrusted: a malformed value is dropped, never counted.
 
 export interface BuddyPrefs {
@@ -25,7 +28,7 @@ const ID = /^[\w-]{1,64}$/;
 const time = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 
 /** The settings items that are Gym Buddies'. */
-export const isBuddyKey = (k: string): boolean => k === 'buddies' || k === 'buddy-lead' || k === 'buddy-start' || /^spend:./.test(k);
+export const isBuddyKey = (k: string): boolean => k === 'buddies' || k === 'buddy-lead' || k === 'buddy-start' || k === 'spins' || /^spend:./.test(k);
 
 /** A buddy's prefs, read as untrusted: an unknown slot or a bad id is left out, a name trimmed and cut to NAME_MAX. */
 export function parsePrefs(x: unknown): BuddyPrefs | null {
@@ -58,13 +61,14 @@ export function mergeBuddyItem(k: string, a: unknown, b: unknown): unknown {
     for (const id of Object.keys(x)) if (y[id]) out[id] = later(x[id], y[id]);
     return Object.fromEntries(Object.entries(out).sort(([p], [q]) => (p < q ? -1 : 1)));
   }
+  if (k === 'spins') { const m = mergeSpins(a, b); return Object.keys(m).length ? m : a; }
   if (k.startsWith('spend:')) return parseSpend(a) ? a : parseSpend(b) ? b : a;
   return a;
 }
 
 /** Whether a buddies item reads (one that doesn't is never saved or passed on). */
 const keptOk = (k: string, v: unknown): boolean => k === 'buddy-start' ? !!asDay(v) : k === 'buddy-lead' ? !!parseLead(v)
-  : k === 'buddies' ? Object.keys(parseBuddies(v)).length > 0 : !!parseSpend(v) && (parseSpend(v)!.id === k.slice(6));
+  : k === 'buddies' ? Object.keys(parseBuddies(v)).length > 0 : k === 'spins' ? Object.keys(parseSpins(v)).length > 0 : !!parseSpend(v) && (parseSpend(v)!.id === k.slice(6));
 
 /** All of the buddies items from two sides (a backup file, which keeps no record of the last sync): a union, merged per item. */
 export function mergeBuddyMeta(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {

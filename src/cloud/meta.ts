@@ -22,12 +22,13 @@ export async function readMeta(db: ProfileDb): Promise<MetaItems> {
 }
 
 /** Gym Buddies' items alone (domain/buddies/kept), as readMeta has them: what the backup file carries of the settings. */
-export async function readBuddyMeta(db: Pick<ProfileDb, 'getBuddyPrefs' | 'getBuddyLead' | 'getBuddyStart' | 'getSpends'>): Promise<MetaItems> {
-  const [prefs, lead, start, spends] = await Promise.all([db.getBuddyPrefs(), db.getBuddyLead(), db.getBuddyStart(), db.getSpends()]);
+export async function readBuddyMeta(db: Pick<ProfileDb, 'getBuddyPrefs' | 'getBuddyLead' | 'getBuddyStart' | 'getSpends'> & Partial<Pick<ProfileDb, 'getSpins'>>): Promise<MetaItems> {
+  const [prefs, lead, start, spends, spins] = await Promise.all([db.getBuddyPrefs(), db.getBuddyLead(), db.getBuddyStart(), db.getSpends(), db.getSpins?.() ?? {}]);
   const out: MetaItems = {};
   if (Object.keys(prefs).length) out.buddies = prefs;
   if (lead) out['buddy-lead'] = lead;
   if (start) out['buddy-start'] = start;
   for (const s of spends) out[`spend:${s.id}`] = s;
+  if (Object.keys(spins).length) out.spins = spins;
   return out;
 }

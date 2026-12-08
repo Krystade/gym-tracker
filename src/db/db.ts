@@ -17,6 +17,7 @@ import { binKey, markBack, mergeBin, toBin, type BinEntry } from '../domain/bin'
 import { cleanStatus } from '../domain/crew';
 import { parseBuddies, parseLead, parsePrefs, type BuddyPrefs, type BuddyPrefsMap, type Lead } from '../domain/buddies/kept';
 import { parseSpend, type Spend } from '../domain/buddies/gacha';
+import { parseSpin, parseSpins, type Spin, type Spins } from '../domain/buddies/spin';
 import { asDay, floored } from '../domain/buddies/start';
 import { decodeLedger, encodeLedger, hasNew, mergeLedgers, type StoredLedger } from '../domain/together';
 import type { KeptSticker } from '../domain/stickerLibrary';
@@ -355,6 +356,19 @@ export async function getSpends(): Promise<Spend[]> {
   const map = ((await (await db()).get('config', 'spends')) as { map?: Record<string, unknown> } | undefined)?.map ?? {};
   return Object.entries(map).map(([id, v]) => { const s = parseSpend(v); return s && s.id === id ? s : null; }).filter((s): s is Spend => !!s);
 }
+/** The daily spins kept (config `spins`, synced as one item), each under its day; one that doesn't read is left out. */
+export const getSpins = async (): Promise<Spins> => parseSpins(((await (await db()).get('config', 'spins')) as { map?: unknown } | undefined)?.map);
+/** Keeps a day's spin; false (and nothing changed) if that day has one already: one spin a day, never replaced. */
+export async function addSpin(sp: Spin): Promise<boolean> {
+  const s = parseSpin(sp);
+  if (!s) throw new Error('not a spin');
+  const tx = (await db()).transaction('config', 'readwrite');
+  const map = parseSpins(((await tx.store.get('spins')) as { map?: unknown } | undefined)?.map);
+  const fresh = !map[s.day];
+  if (fresh) await tx.store.put({ key: 'spins', map: { ...map, [s.day]: s } });
+  await tx.done;
+  return fresh;
+}
 /** Keeps a spend; false (and nothing changed) if one with its id is kept already: a roll is never replaced. */
 export async function addSpend(sp: Spend): Promise<boolean> {
   const s = parseSpend(sp);
@@ -626,6 +640,10 @@ function metaRow(k: string): { store: string; key: string; get: (r: Row) => unkn
     const item = (r: Row) => { const m = parseBuddies(r?.map); return Object.keys(m).length ? m : undefined; };
     return { store: 'config', key: k, get: item, put: (v) => { const m = parseBuddies(v); return Object.keys(m).length ? { key: k, map: m } : undefined; }, del: () => null };
   }
+  if (k === 'spins') {
+    const item = (r: Row) => { const m = parseSpins(r?.map); return Object.keys(m).length ? m : undefined; };
+    return { store: 'config', key: k, get: item, put: (v) => { const m = parseSpins(v); return Object.keys(m).length ? { key: k, map: m } : undefined; }, del: () => null };
+  }
   if (k.startsWith('spend:')) {
     const id = k.slice(6), read = (v: unknown) => { const s = parseSpend(v); return s && s.id === id ? s : undefined; };
     return { store: 'config', key: 'spends', get: (r) => read(r?.map?.[id]),
@@ -712,7 +730,7 @@ export const putGyms = async (v: { gyms: Gym[]; active?: string }): Promise<void
 
 // Everything that belongs to one person. A profile's screens use these through boundDb, never the bare functions above.
 const PER_PROFILE = {
-  getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, migrateSettingsOnce, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
+  getAllSets, putSet, addSet, deleteSet, deleteSetWithTombstone, deleteSetsWithTombstones, restoreSet, restoreSets, renameLift, putMany, getAllSettings, putSettings, migrateSettingsOnce, deleteSettings, getTags, putTags, getStatus, putStatus, getAchStart, startAchievements, getBuddyPrefs, putBuddyPrefs, getBuddyLead, putBuddyLead, getBuddyStart, startBuddies, getSpends, addSpend, getSpins, addSpin, getTogether, addTogether, finishTogetherSync, clearTogether, getProfile, putProfile, getProgram, putProgram, getDayPlans, putDayPlan, deleteDayPlan,
   getBody, putBody, putBodyMany, getCycle, putCycleDay, putCycleTracking, clearCycle, finishCycleSync, getPhotoMetas, getPhotoBlob, putPhoto, putPhotoMetas, deletePhoto, getBackupMark, putBackupMark, getTombstones, getTombstoneTimes, addTombstone, getAliases, putAliases, getCloudSeen, putCloudSeen,
   getReplaced, putReplaced, deleteReplaced, pruneReplaced, getSyncSnapshot, applySynced, applySyncedMeta, getBin, restoreFromBin, mergeSyncedBin,
 };

@@ -1,6 +1,7 @@
 import { INCOME } from './points';
 import { pointsAt } from './rewards';
 import { POOL, RETIRED, type Banner, type Rarity } from './roster';
+import type { SpinTotals } from './spin';
 
 // Pulls, tickets and choosing (plan §16.5, §16.7 with §15.4's odds and pity; owner 2026-10-28: either banner can take a ticket,
 // nothing costs money; owner 2026-11-15: the gambling and the tickets up front, owning everything slower is fine).
@@ -132,9 +133,30 @@ export function ledgerOf(spends: readonly Spend[]): Ledger {
 export const pulledCount = (l: Ledger, id: string): number => l.landed.get(id) ?? 0;
 
 /** Points and tickets left: what training earned (domain/buddies/points), less what was spent, plus refunds. Never below 0. */
-export interface Wallet { points: number; tickets: number }
-export const walletOf = (earned: Wallet, l: Ledger): Wallet =>
-  ({ points: Math.max(0, earned.points + l.refunds - l.spent), tickets: Math.max(0, earned.tickets - l.ticketsUsed) });
+export interface Wallet {
+  points: number; /** Tickets for either banner. */ tickets: number;
+  /** Tickets for one banner only (the daily spin's), on top of `tickets`; none when there are none. */ only?: Record<Banner, number>;
+}
+/**
+ * The wallet: training's points and tickets (`earned`) and the daily spins' (`spun`, domain/buddies/spin spinTotals), less what
+ * was spent, plus refunds. A ticket spent on a banner is taken from that banner's own tickets first, then from either banner's,
+ * so which kind is left is worked out the same on every phone (nothing records which one a spend used).
+ */
+export function walletOf(earned: Wallet, l: Ledger, spun?: SpinTotals): Wallet {
+  const used: Record<Banner, number> = { buddy: 0, acc: 0 };
+  for (const s of l.spends) if (s.kind === 'ticket') used[s.banner]++;
+  const own = spun?.tickets ?? { buddy: 0, acc: 0 };
+  const over = Math.max(0, used.buddy - own.buddy) + Math.max(0, used.acc - own.acc);
+  const only = { buddy: Math.max(0, own.buddy - used.buddy), acc: Math.max(0, own.acc - used.acc) };
+  return {
+    points: Math.max(0, earned.points + (spun?.points ?? 0) + l.refunds - l.spent), tickets: Math.max(0, earned.tickets - over),
+    ...((only.buddy || only.acc) && { only }),
+  };
+}
+/** Tickets a pull on `b` can use: either banner's and `b`'s own. */
+export const ticketsOn = (w: Wallet, b: Banner): number => w.tickets + (w.only?.[b] ?? 0);
+/** Every ticket in the wallet. */
+export const allTickets = (w: Wallet): number => w.tickets + (w.only?.buddy ?? 0) + (w.only?.acc ?? 0);
 
 /** Pulls left until pity's next guarantee: "rare+ in 3". */
 export const pityIn = (l: Ledger, b: Banner): Pity => ({ rare: PITY_RARE - l.pity[b].rare, epic: PITY_EPIC - l.pity[b].epic });
@@ -196,19 +218,19 @@ export const starter = (item: string, at: number, day: string, id = `${at}-s`): 
 
 /** Whether a spend can be made now. */
 export function canSpend(w: Wallet, l: Ledger, s: Pick<Spend, 'kind' | 'banner' | 'got'>): boolean {
-  if (s.kind === 'ticket') return w.tickets >= 1;
+  if (s.kind === 'ticket') return ticketsOn(w, s.banner) >= 1;
   if (s.kind === 'pull') return w.points >= PULL[s.banner];
   if (s.kind === 'starter') return !l.starter;
   const x = s.got ? POOL[s.banner].find((p) => p.id === s.got) : undefined;
   return !!x && !l.owned.has(x.id) && w.points >= CHOOSE[s.banner][x.rarity];
 }
 
-/** How a pull paid from the wallet goes (owner 2026-11-15: tickets up front): a ticket while there is one, else points. */
-export const payWith = (w: Wallet): 'pull' | 'ticket' => (w.tickets >= 1 ? 'ticket' : 'pull');
+/** How a pull on `b` paid from the wallet goes (owner 2026-11-15: tickets up front): a ticket while there is one, else points. */
+export const payWith = (w: Wallet, b: Banner): 'pull' | 'ticket' => (ticketsOn(w, b) >= 1 ? 'ticket' : 'pull');
 
 /** A multi-pull's bill on `b` (pullMany's `how`): tickets first, then points for the rest. `short`: points still to earn. */
 export interface MultiBill { how: ('pull' | 'ticket')[]; tickets: number; points: number; ok: boolean; short: number }
 export function multiBill(w: Wallet, b: Banner, n = MULTI): MultiBill {
-  const tickets = Math.min(Math.max(0, Math.floor(w.tickets)), n), points = (n - tickets) * PULL[b];
+  const tickets = Math.min(Math.max(0, Math.floor(ticketsOn(w, b))), n), points = (n - tickets) * PULL[b];
   return { how: Array.from({ length: n }, (_, i) => (i < tickets ? 'ticket' : 'pull')), tickets, points, ok: w.points >= points, short: Math.max(0, points - w.points) };
 }

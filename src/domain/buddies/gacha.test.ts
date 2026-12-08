@@ -175,8 +175,8 @@ describe('the ledger', () => {
 
 describe('paying for pulls: tickets first', () => {
   it('a single pull takes a ticket while there is one, else points', () => {
-    expect(payWith({ points: 999, tickets: 1 })).toBe('ticket');
-    expect(payWith({ points: 999, tickets: 0 })).toBe('pull');
+    expect(payWith({ points: 999, tickets: 1 }, 'buddy')).toBe('ticket');
+    expect(payWith({ points: 999, tickets: 0 }, 'buddy')).toBe('pull');
   });
   it(`a ${MULTI}-pull spends tickets first, then ${PULL.buddy} points a pull for the rest, and says how short it is`, () => {
     const b = multiBill({ points: 200, tickets: 3 }, 'buddy');
