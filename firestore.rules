@@ -11,6 +11,13 @@ service cloud.firestore {
     function OWNERS() { return ['FKCm35XFmSZyVtn3XdtO9TBJmOw2']; }
     function owner() { return signedIn() && request.auth.uid in OWNERS(); }
     function blocked(uid, them) { return exists(/databases/$(db)/documents/users/$(uid)/blocked/$(them)); }
+    // What a reply or reaction points at: a document id as Firestore makes them (20 characters), 40 at most.
+    function docId(s) { return s is string && s.matches('[A-Za-z0-9_-]{1,40}'); }
+    // A reply's two fields (inbox, below), both or neither: what it answers, and up to 60 characters quoted from it.
+    function replyOk(d) {
+      return (!('re' in d) && !('q' in d))
+        || (docId(d.get('re', null)) && d.get('q', null) is string && d.q.size() >= 1 && d.q.size() <= 60);
+    }
     function liveInvite(uid, token) {
       return token is string && exists(/databases/$(db)/documents/users/$(uid)/invites/$(token))
         && get(/databases/$(db)/documents/users/$(uid)/invites/$(token)).data.expires > request.time;
@@ -386,16 +393,24 @@ service cloud.firestore {
       // time, a known ping, 1 to 140 characters, or a sticker (a WebP or PNG data URL in base64, 120,023 characters at most:
       // 90,000 bytes of image, src/domain/sticker MAX_STICKER; Spark has no Storage, so it's in its own document), and their own
       // send counter moved in the same write (sendRate, below), so a sticker counts as any message does.
+      // A message or sticker may answer another (a reply): `re` names it, `q` quotes up to 60 characters of it as it was, both or
+      // neither. A reaction is its own document: `re` names the item it's on, `e` one of six (or null, taken back); the latest from
+      // a sender on an item is the one that shows (src/domain/messages), so none is ever edited. Each counts as any send.
       // You read and clear yours; a sender reads back only their own (the app asks with where from == them). Never edited.
       match /inbox/{id} {
         allow create: if friendOf(uid) && request.resource.data.from == request.auth.uid && request.resource.data.at == request.time
           && ((request.resource.data.kind == 'p' && request.resource.data.keys().hasOnly(['from', 'kind', 'e', 'at'])
                 && request.resource.data.e in ['strong', 'fire', 'clap', 'gym', 'eyes', 'salute'])
-            || (request.resource.data.kind == 'm' && request.resource.data.keys().hasOnly(['from', 'kind', 't', 'at'])
-                && request.resource.data.t is string && request.resource.data.t.size() >= 1 && request.resource.data.t.size() <= 140)
-            || (request.resource.data.kind == 's' && request.resource.data.keys().hasOnly(['from', 'kind', 'sticker', 'at'])
+            || (request.resource.data.kind == 'm' && request.resource.data.keys().hasOnly(['from', 'kind', 't', 'at', 're', 'q'])
+                && request.resource.data.t is string && request.resource.data.t.size() >= 1 && request.resource.data.t.size() <= 140
+                && replyOk(request.resource.data))
+            || (request.resource.data.kind == 's' && request.resource.data.keys().hasOnly(['from', 'kind', 'sticker', 'at', 're', 'q'])
                 && request.resource.data.sticker is string && request.resource.data.sticker.size() <= 120023
-                && request.resource.data.sticker.matches('data:image/(webp|png);base64,[A-Za-z0-9+/]+={0,2}')))
+                && request.resource.data.sticker.matches('data:image/(webp|png);base64,[A-Za-z0-9+/]+={0,2}')
+                && replyOk(request.resource.data))
+            || (request.resource.data.kind == 'r' && request.resource.data.keys().hasOnly(['from', 'kind', 're', 'e', 'at'])
+                && request.resource.data.keys().hasAll(['re', 'e']) && docId(request.resource.data.re)
+                && (request.resource.data.e == null || request.resource.data.e in ['strong', 'fire', 'clap', 'heart', 'laugh', 'bang'])))
           && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)/sendRate/$(uid)).data.at == request.time
           && !closed('messages') && counted();
         allow read: if me(uid) || (signedIn() && resource.data.from == request.auth.uid);

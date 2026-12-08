@@ -165,6 +165,63 @@ describe('POST /notify: pings and messages', () => {
     expect(await note()).toMatchObject({ body: '👀', app_badge: '1' });
   });
 
+  it('a reaction rings with what it\'s on, read from Firestore (never the request), and leaves the badge as it was', async () => {
+    const { world, a, b, send, note, net } = await friends();
+    const t0 = Date.now();
+    // Bob's message to Alice, in her inbox; then her reaction to it, in his.
+    world.put(`users/${a}/inbox/bm1`, { from: b, kind: 'm', t: 'Leg day tomorrow? Squats first, then the long incline walk after' });
+    await setClock(b, t0);
+    await send(a, { kind: 'p', e: 'strong' });
+    expect(await note()).toMatchObject({ app_badge: '1' });
+    await setClock(b, t0 + 61_000);
+    await send(a, { kind: 'r', re: 'bm1', e: 'fire' }, { t: 'evil', q: 'evil' });
+    expect(net.sent).toHaveLength(2);
+    expect(await note()).toMatchObject({ title: 'alice', body: 'reacted 🔥 to “Leg day tomorrow? Squats first, then the long…”', app_badge: '1', data: { kind: 'message', route: `friend.${a}`, from: a } });
+    // One on her own message (his inbox), on a sticker, on a ping, on one that's gone.
+    world.put(`users/${b}/inbox/am1`, { from: a, kind: 's', sticker: 'data:image/png;base64,AAAA' });
+    world.put(`users/${a}/inbox/bp1`, { from: b, kind: 'p', e: 'eyes' });
+    const bodies: string[] = [];
+    for (const [i, [re, e]] of ([['am1', 'heart'], ['bp1', 'laugh'], ['gone1', 'bang']] as const).entries()) {
+      await setClock(b, t0 + (i + 2) * 61_000);
+      await send(a, { kind: 'r', re, e });
+      bodies.push((await note()).body);
+    }
+    expect(bodies).toEqual(['reacted ❤️ to a sticker', 'reacted 😂 to 👀', 'reacted ‼️ to a message']);
+  });
+
+  it('a reaction taken back, or one this Worker doesn\'t know, rings nobody', async () => {
+    const { a, send, net } = await friends();
+    expect((await send(a, { kind: 'r', re: 'm1', e: null })).status).toBe(403);
+    expect((await send(a, { kind: 'r', re: 'm1', e: 'kiss' })).status).toBe(403);
+    expect(net.sent).toHaveLength(0);
+  });
+
+  it('a reaction never quotes a third friend\'s words, even if the rules let the reactor read them', async () => {
+    const { world, a, b, c, send, note } = await friends();
+    world.loose = true;
+    world.put(`users/${a}/inbox/fromc`, { from: c, kind: 'm', t: 'carol’s secret' });
+    world.put(`users/${b}/inbox/cb`, { from: c, kind: 'm', t: 'carol to bob' });
+    await send(a, { kind: 'r', re: 'fromc', e: 'fire' });
+    expect((await note()).body).toBe('reacted 🔥 to a message');
+    await setClock(b, Date.now() + 61_000);
+    await send(a, { kind: 'r', re: 'cb', e: 'fire' });
+    expect((await note()).body).toBe('reacted 🔥 to a message');
+  });
+
+  it('a muted friend\'s reaction rings nothing', async () => {
+    const { world, a, b, send, net } = await friends();
+    world.put(`users/${a}/inbox/bm1`, { from: b, kind: 'm', t: 'hi' });
+    await call(b, 'PUT', '/prefs', { ...PREFS, muted: [a] });
+    expect((await send(a, { kind: 'r', re: 'bm1', e: 'fire' })).json).toEqual({ ok: true });
+    expect(net.sent).toHaveLength(0);
+  });
+
+  it('a reply rings as the message it is', async () => {
+    const { a, send, note } = await friends();
+    await send(a, { kind: 'm', t: 'on my way', re: 'bm1', q: 'Leaving now?' });
+    expect(await note()).toMatchObject({ title: 'alice', body: 'on my way', app_badge: '1' });
+  });
+
   it('refuses a muted list that isn\'t uids', async () => {
     const { b } = await friends();
     expect((await call(b, 'PUT', '/prefs', { ...PREFS, muted: ['../x'] })).status).toBe(400);

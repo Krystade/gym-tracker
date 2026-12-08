@@ -1,4 +1,6 @@
-import { acceptedNote, gymNote, limitNote, messageNote, pingNote, reportNote, requestNote, stickerNote, type FriendKind, type ModKind, type Route } from '../../src/push/payload';
+import {
+  acceptedNote, gymNote, isReaction, limitNote, messageNote, pingNote, reactionNote, reportNote, requestNote, stickerNote, type FriendKind, type ModKind, type Route,
+} from '../../src/push/payload';
 import { dayId, GLOBAL_PER_DAY, SOCIAL_PER_DAY, type LimitId } from '../../src/domain/limits';
 import { displayOf } from '../../src/domain/displayName';
 import { OWNERS } from '../../src/cloud/owner';
@@ -115,6 +117,11 @@ export async function check(env: Env4, token: string, me: string, c: Claim, now:
       await friendOf(env, token, c.to);
       const { said, ...name } = await sender();
       const base = { from: me, ...name, key: `inbox:${c.id}`, route: `friend.${me}` as const, unread: true };
+      // A reaction rings as a message does (the same switch, mute and topic) but leaves no count on the icon. One taken back rings nobody.
+      if (d.fields.kind === 'r') {
+        if (!isReaction(d.fields.e)) throw new Refused('inbox');
+        return { ...base, unread: false, kind: 'message', note: reactionNote(said, d.fields.e, await reactedTo(env, token, me, c.to, d.fields.re)) };
+      }
       if (d.fields.kind === 'p') return { ...base, kind: 'ping', note: pingNote(said, d.fields.e) };
       if (d.fields.kind === 'm' && typeof d.fields.t === 'string' && d.fields.t) return { ...base, kind: 'message', note: messageNote(said, d.fields.t) };
       // A sticker rings as words alone ("sent a sticker"): its image stays in the document.
@@ -122,6 +129,21 @@ export async function check(env: Env4, token: string, me: string, c: Claim, now:
       throw new Refused('inbox');
     }
   }
+}
+
+/**
+ * What a reaction from `me` to `to` is on, read as `me`: one `to` sent `me` (in `me`'s inbox), or one `me` sent `to` (in theirs, which
+ * `me` may read back), and only from the two of them: never a third friend's words in `me`'s inbox. Null when it's gone (cleared, or
+ * never there) or the id names nothing of theirs.
+ */
+async function reactedTo(env: Env4, token: string, me: string, to: string, re: unknown): Promise<{ kind: 'm'; t: string } | { kind: 's' } | { kind: 'p'; e: unknown } | null> {
+  if (typeof re !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(re)) return null;
+  const of = (d: Doc | null | 'denied', from: string) => {
+    if (!exists(d) || d.fields.from !== from) return null;
+    const f = d.fields;
+    return f.kind === 'm' && typeof f.t === 'string' ? { kind: 'm' as const, t: f.t } : f.kind === 's' ? { kind: 's' as const } : f.kind === 'p' ? { kind: 'p' as const, e: f.e } : null;
+  };
+  return of(await getDoc(env, token, ['users', me, 'inbox', re]), to) ?? of(await getDoc(env, token, ['users', to, 'inbox', re]), me);
 }
 
 /** Who hears of a checked claim: a report, the app's owners (never whoever the claim names); anything else, the person it names. */

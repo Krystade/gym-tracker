@@ -610,6 +610,43 @@ describe('pings and messages (inbox), with the sender’s counter (sendRate)', (
     await assertFails(setDoc(doc(as('bob'), 'users/alice/inbox/s1'), { from: 'bob', at: serverTimestamp(), ...sticker(url('png', 200)) }));
     await assertSucceeds(send('bob', 'alice', sticker(url('png', 200))));
   });
+  it('a reaction: its own document naming the item, one of the six or null, its five keys, counted like any message', async () => {
+    const react = (re: unknown, e: unknown) => ({ kind: 'r', re, e });
+    for (const e of ['strong', 'fire', 'clap', 'heart', 'laugh', 'bang', null]) {
+      await clearRate();
+      await assertSucceeds(send('bob', 'alice', react('Xy3_k-9aBcDeFgHiJkLm', e)));
+    }
+    await clearRate();
+    await assertSucceeds(send('bob', 'alice', react('x'.repeat(40), 'fire'))); // an id at the cap
+    await clearRate();
+    for (const bad of [
+      react('m1', 'kiss'), react('m1', 'gym'), react('m1', ''), react('m1', 7), // not one of the six (a ping's own key included)
+      react('x'.repeat(41), 'fire'), react('a/b', 'fire'), react('', 'fire'), react('m 1', 'fire'), react(7, 'fire'), react(null, 'fire'),
+      { kind: 'r', re: 'm1' }, { kind: 'r', e: 'fire' }, // both keys, always
+      { ...react('m1', 'fire'), t: 'hi' }, { ...react('m1', 'fire'), q: 'hi' }, { ...react('m1', 'fire'), to: 'carol' },
+    ]) await assertFails(send('bob', 'alice', bad));
+    // Never from someone who isn't their friend, never without the counter in the same write, and never edited.
+    await assertFails(send('eve', 'alice', react('m1', 'fire')));
+    await assertFails(setDoc(doc(as('bob'), 'users/alice/inbox/r1'), { from: 'bob', at: serverTimestamp(), ...react('m1', 'fire') }));
+    await assertSucceeds(send('bob', 'alice', react('m1', 'fire'), {}, 'r2'));
+    await assertFails(updateDoc(doc(as('bob'), 'users/alice/inbox/r2'), { e: 'heart' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice/inbox/r2'), { e: null }));
+  });
+  it('a reply: a message or sticker with what it answers and up to 60 characters of it, both or neither', async () => {
+    const reply = (re: unknown, q: unknown) => ({ ...msg('on my way'), re, q });
+    const png = `data:image/png;base64,${'A'.repeat(200)}`;
+    for (const ok of [reply('m1', 'x'.repeat(60)), reply('x'.repeat(40), 'Sticker'), reply('m1', '💪'.repeat(30)), { kind: 's', sticker: png, re: 'm1', q: '🔥' }]) {
+      await clearRate();
+      await assertSucceeds(send('bob', 'alice', ok));
+    }
+    await clearRate();
+    for (const bad of [
+      reply('m1', 'x'.repeat(61)), reply('m1', ''), reply('m1', 7), reply('a/b', 'hi'), reply('x'.repeat(41), 'hi'), reply(null, 'hi'),
+      { ...msg('hi'), re: 'm1' }, { ...msg('hi'), q: 'hi' }, // one without the other
+      { ...ping(), re: 'm1', q: 'hi' }, // a ping answers nothing
+      { ...reply('m1', 'hi'), e: 'fire' },
+    ]) await assertFails(send('bob', 'alice', bad));
+  });
   it('never as someone else, never with the phone’s clock, never without the counter in the same write', async () => {
     await assertFails(send('bob', 'alice', { ...ping(), from: 'carol' }));
     await assertFails(send('bob', 'alice', { ...ping(), at: Timestamp.now() }));

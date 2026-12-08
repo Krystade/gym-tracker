@@ -1,6 +1,7 @@
 import type { Gym } from '../domain/equipment';
 import { monthOf, type CloudMonth, type MetaItems } from '../domain/cloud';
-import { itemShort, latestOf, messageOk, thread, toClear, unreadOf, type InboxDoc, type PresetKey, type ThreadItem } from '../domain/messages';
+import { docIdOk, itemShort, latestOf, MAX_QUOTE, messageOk, thread, toClear, unreadOf, type InboxDoc, type PresetKey, type ReactionKey, type ThreadItem } from '../domain/messages';
+import { isReaction } from '../push/payload';
 import { cleanStatus } from '../domain/crew';
 import { stickerOk } from '../domain/sticker';
 import { defaultProfile, type Profile as Settings } from '../domain/profile';
@@ -428,7 +429,10 @@ function inTime<T>(p: Promise<T>): Promise<T> {
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 const sending = new Map<string, Promise<unknown>>();
-type Sendable = { kind: 'p'; e: PresetKey } | { kind: 'm'; t: string } | { kind: 's'; sticker: string };
+/** What a reply carries of what it answers: its id and a quote of it as it was (domain/messages quoteOf). */
+export interface ReplyTo { re: string; q: string }
+type Sendable = { kind: 'p'; e: PresetKey } | ({ kind: 'm'; t: string } & Partial<ReplyTo>) | ({ kind: 's'; sticker: string } & Partial<ReplyTo>)
+  | { kind: 'r'; re: string; e: ReactionKey | null };
 function sendInbox(c: Cloud, me: string, to: string, data: Sendable): Promise<string> {
   const next = (sending.get(to) ?? Promise.resolve()).catch(() => {}).then(() => inTime(sendOne(c, me, to, data)));
   sending.set(to, next);
@@ -460,27 +464,47 @@ async function sendOne(c: Cloud, me: string, to: string, data: Sendable): Promis
     return ref.id;
   };
   const id = await withTries(attempt, async () => (await whyRefused(c, 'messages')) ?? fail(COULDNT));
-  notifyFriend('inbox', to, id);
+  // A reaction taken back rings nobody (the Worker would refuse it too).
+  if (!(data.kind === 'r' && data.e == null)) notifyFriend('inbox', to, id);
   return id;
 }
 export const sendPing = (c: Cloud, me: string, to: string, e: PresetKey) => sendInbox(c, me, to, { kind: 'p', e });
-export function sendMessage(c: Cloud, me: string, to: string, text: string) {
+/** A reply's two fields, checked as firestore.rules check them; none (or a bad one) sends it as a plain message. */
+const replyFields = (r?: ReplyTo | null): Partial<ReplyTo> => (r && docIdOk(r.re) && r.q.length >= 1 && r.q.length <= MAX_QUOTE ? { re: r.re, q: r.q } : {});
+export function sendMessage(c: Cloud, me: string, to: string, text: string, reply?: ReplyTo | null) {
   const t = text.trim();
   if (!messageOk(t)) throw fail('Write 1 to 140 characters.');
-  return sendInbox(c, me, to, { kind: 'm', t });
+  return sendInbox(c, me, to, { kind: 'm', t, ...replyFields(reply) });
 }
 /** A sticker (domain/sticker): its own document, like any message, so a thread's documents stay small whatever else is in it. */
-export function sendSticker(c: Cloud, me: string, to: string, sticker: string) {
+export function sendSticker(c: Cloud, me: string, to: string, sticker: string, reply?: ReplyTo | null) {
   if (!stickerOk(sticker)) throw fail('That sticker is too big to send.');
-  return sendInbox(c, me, to, { kind: 's', sticker });
+  return sendInbox(c, me, to, { kind: 's', sticker, ...replyFields(reply) });
+}
+/**
+ * Your reaction on an item in your thread with `to` (theirs or yours): a new document in their inbox naming it, counted like
+ * any message; null takes yours back. The latest one from you on an item is the one that shows (domain/messages foldReactions).
+ */
+export function sendReaction(c: Cloud, me: string, to: string, re: string, e: ReactionKey | null) {
+  if (!docIdOk(re) || (e != null && !isReaction(e))) throw fail(COULDNT);
+  return sendInbox(c, me, to, { kind: 'r', re, e });
 }
 
-const inboxDoc = (d: { id: string; data(): Record<string, unknown> }): InboxDoc | null => {
+/**
+ * An inbox document as this version reads it; null for one it doesn't know (another kind, from a newer version) or can't use.
+ * An older version reads only pings, messages and stickers, and drops a reaction here; a reply's two fields it never reads.
+ */
+export const inboxDoc = (d: { id: string; data(): Record<string, unknown> }): InboxDoc | null => {
   const x = d.data();
   const at = (x.at as { toMillis?(): number } | null)?.toMillis?.();
-  if (typeof x.from !== 'string' || (x.kind !== 'p' && x.kind !== 'm' && x.kind !== 's') || at == null) return null;
+  if (typeof x.from !== 'string' || (x.kind !== 'p' && x.kind !== 'm' && x.kind !== 's' && x.kind !== 'r') || at == null) return null;
   if (x.kind === 's' && !stickerOk(x.sticker)) return null;
-  return { id: d.id, from: x.from, kind: x.kind, at, ...(typeof x.e === 'string' && { e: x.e }), ...(typeof x.t === 'string' && { t: x.t }), ...(x.kind === 's' && { sticker: x.sticker as string }) };
+  if (x.kind === 'r') return docIdOk(x.re) ? { id: d.id, from: x.from, kind: 'r', re: x.re, at, ...(typeof x.e === 'string' && { e: x.e }) } : null;
+  const reply = docIdOk(x.re) && typeof x.q === 'string' && x.q ? { re: x.re, q: x.q } : {};
+  return {
+    id: d.id, from: x.from, kind: x.kind, at, ...(typeof x.e === 'string' && { e: x.e }), ...(typeof x.t === 'string' && { t: x.t }),
+    ...(x.kind === 's' && { sticker: x.sticker as string }), ...reply,
+  };
 };
 const docs = (q: { docs: { id: string; data(): Record<string, unknown> }[] }) => q.docs.map(inboxDoc).filter((d): d is InboxDoc => !!d);
 
@@ -596,7 +620,8 @@ export async function friendNews(c: Cloud, me: string, now = Date.now(), known?:
   const kept = inbox.filter((d) => !stale.includes(d.id));
   const unread = unreadOf(kept, readAt, friends);
   const latest = Object.fromEntries(Object.entries(latestOf(kept)).map(([uid, d]) => [uid, { text: itemShort(d), at: d.at }]));
-  const newest = kept.filter((d) => (unread[d.from] ?? 0) > 0).sort((a, b) => b.at - a.at)[0];
+  // A reaction rings but is no news: never Today's line (nor a dot or a row's latest: unreadOf, latestOf).
+  const newest = kept.filter((d) => d.kind !== 'r' && (unread[d.from] ?? 0) > 0).sort((a, b) => b.at - a.at)[0];
   const top = newest ? { uid: newest.from, name: known?.names?.[newest.from] ?? await nameOf(c, newest.from), text: itemShort(newest) } : null;
   const n = Object.values(unread).reduce((a, b) => a + b, 0);
   return {

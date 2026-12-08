@@ -202,6 +202,34 @@ export const pingNote = (name: string, key: unknown) => ({ title: name, body: pi
 /** A sticker, wherever words stand for it (a push, a friend's row, Today): its image never leaves the thread. */
 export const STICKER_TEXT = 'sent a sticker';
 export const stickerNote = (name: string) => ({ title: name, body: STICKER_TEXT });
+
+/**
+ * The reactions a long press on a bubble offers, stored by key (firestore.rules allows exactly these, or null for one taken
+ * back), so what they look like can change without touching what's stored. The first three are the pings' own keys.
+ * Adding one means the rules, this table and the app together; a key this version doesn't know shows nothing.
+ */
+export const REACTIONS = {
+  strong: { emoji: '💪', label: 'Strong' },
+  fire: { emoji: '🔥', label: 'Fire' },
+  clap: { emoji: '👏', label: 'Clap' },
+  heart: { emoji: '❤️', label: 'Love' },
+  laugh: { emoji: '😂', label: 'Haha' },
+  bang: { emoji: '‼️', label: 'Emphasise' },
+} as const;
+export type ReactionKey = keyof typeof REACTIONS;
+export const REACTION_KEYS = Object.keys(REACTIONS) as ReactionKey[];
+export const isReaction = (k: unknown): k is ReactionKey => typeof k === 'string' && Object.hasOwn(REACTIONS, k);
+/** What a reaction's push says of the message it's on: a message's words, cut short (MAX_BODY leaves room for the rest). */
+export const MAX_REACTED = 48;
+/**
+ * A reaction on the lock screen, under the sender's name as a message is: `reacted 🔥 to “Leg day?”`. `on`: the message it's
+ * on as the Worker read it (its words, or that it's a sticker or a ping), or null when it's gone.
+ */
+export function reactionNote(name: string, key: ReactionKey, on: { kind: 'm'; t: string } | { kind: 's' } | { kind: 'p'; e: unknown } | null) {
+  const what = !on ? 'a message' : on.kind === 's' ? 'a sticker' : on.kind === 'p' ? pingText(on.e) === 'sent you a ping' ? 'a ping' : pingText(on.e)
+    : `“${clip(on.t.replace(/\p{Cc}+/gu, ' '), MAX_REACTED) || '…'}”`;
+  return { title: name, body: `reacted ${REACTIONS[key].emoji} to ${what}` };
+}
 /**
  * A message on the lock screen: line breaks and other control characters become spaces (JSON would spell each in six
  * bytes), and never more than 140 UTF-16 units, cut between emoji. So the payload stays under 1 KB whatever was stored.

@@ -249,6 +249,21 @@ describe('friendNews: your inbox read whole once, then only what came since', ()
     expect(bare(r)).toEqual(bare(first));
   });
 
+  it('a reaction is no news (no unread, no Today line, no latest), and one replaced by a later one is cleared', async () => {
+    const w = world();
+    const r = (re: string, e: string | null, at: number) => ({ from: 'jake', kind: 'r', re, e, at: ts(at) });
+    w.docs['users/me/inbox/r1'] = r('m1', 'fire', T - 30 * 60_000);
+    w.docs['users/me/inbox/r2'] = r('m1', 'heart', T - 20 * 60_000);
+    w.docs['users/me/inbox/r3'] = r('m2', null, T - 10 * 60_000);
+    delete w.docs['users/me/inbox/j2'];
+    const n = await friendNews(w.cloud, 'me', T);
+    expect(bare(n)).toEqual({ requests: 0, gyms: 0, total: 0, unread: {}, latest: { jake: { text: '💪', at: T - 3 * D }, ana: { text: '💪', at: T - H } }, top: null, muted: ['ana'] });
+    expect(ids(n.inbox)).toEqual(['a1', 'j1', 'r2', 'r3']);
+    expect(n.inbox.find((d) => d.id === 'r3')).toEqual({ id: 'r3', from: 'jake', kind: 'r', re: 'm2', at: T - 10 * 60_000 });
+    await Promise.resolve();
+    expect(w.docs['users/me/inbox/r1']).toBeUndefined();
+  });
+
   it('what it held from someone no longer a friend, or now over 30 days old, stops counting and is cleared', async () => {
     const w = world();
     const first = await friendNews(w.cloud, 'me', T);
