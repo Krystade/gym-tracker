@@ -13,7 +13,7 @@ import { SessionSummary } from './SessionSummary';
 import { Energy } from './Energy';
 import { CycleRow } from './Cycle';
 import { plannedMinutes, plannedSets, suggest } from '../domain/suggest';
-import { countsAsSet, isWorking, nextTarget, settingsKey } from '../domain/progression';
+import { countsAsSet, isWorking, settingsKey } from '../domain/progression';
 import { activeProfileDb } from '../db/db';
 import { getDraft, saveDraft } from '../state/drafts';
 
@@ -269,10 +269,12 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
     used.current = go;
     if (!go.quiet) document.querySelector(`[data-card="${CSS.escape(go.to.toLowerCase())}"]`)?.scrollIntoView({ block: 'start' });
   }, [go, picking, swapFor]);
-  // The weight the card will suggest, worked out the same way, so the row tells you what to load before you open it.
+  // The weight the card will suggest, worked out the same way, so the row tells you what to load before you open it: a lift with
+  // nothing of its own shows the start it will (an estimate from the lift it was swapped in for, or one like it; bodyweight).
   const loadFor = (ex: string, sets: number): number | null => {
     const st = settings.get(ex, isHoldLift(ex, store.entries));
-    return nextTarget(store.entries, ex, st, date) ? suggest(store.entries, ex, st, date, sets, !!light).weight : null;
+    const from = plan ? Object.entries(plan.swaps).find(([, to]) => sameExercise(to, ex))?.[0] : undefined;
+    return suggest(store.entries, ex, st, date, sets, !!light, gyms.active?.name, from).weight;
   };
   const left = programs.program && plan ? leftToDo(programs.program, plan, store.entries) : [];
   const done = !!programs.program && !!plan && left.length === 0 && store.entries.some((e) => e.date === date && isWorking(e));

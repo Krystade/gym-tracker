@@ -11,7 +11,7 @@ import { SetForm, type SetFormValue } from './SetForm';
 import { isHoldLift, isTimedSet, loadsRegion } from '../domain/care';
 import { painToday } from '../domain/painPlan';
 import { SetRowContent } from './SetRow';
-import { nextSet, suggest } from '../domain/suggest';
+import { nextSet, suggest, type NextSet, type Suggestion } from '../domain/suggest';
 import { Icon } from './icons';
 import { fmtLoad, fmtRamp } from './SuggestionCard';
 import { hhmm, paces, restFor, shorterRest, suggestTime, type RestPart } from '../domain/timing';
@@ -42,6 +42,20 @@ const TARGET_LEAD: Partial<Record<string, string>> = { increase: 'Go up: ', test
 /** A target as its card's line says it: kind, each set's reps or sets × reps, and the load ("Go up: 3 × 8+ · 140 lb"). */
 export const targetLine = (sug: ReturnType<typeof suggest>) => `${TARGET_LEAD[sug.kind] ?? ''}${sug.kind === 'new' ? `${sug.sets} × ${sug.reps}–${sug.repMax}${sug.unit}`
     : sug.perSet ? `${sug.perSet.join(' · ')}${sug.unit}` : `${sug.sets} × ${sug.reps}${sug.unit}${sug.kind !== 'maxed' ? '+' : ''}`}${fmtLoad(sug.weight)}`;
+
+/**
+ * What the card's new-set form starts at: the test's numbers when one is set up (Test ticked), else the next set (item 11: after a
+ * set, from what was just done), else the target's first set (an estimate's, for a lift with nothing of its own). With nothing to
+ * go on, the start's weight (bodyweight where the body is the load); else a lift that needs gear starts empty: a prefilled 0 would
+ * log a weighted lift as bodyweight. Each set has its own rep target (owner, 2026-10-19): the first set's.
+ */
+export function cardPrefill(sug: Suggestion, next: NextSet | null, o: { exercise: string; hold: boolean; pulley: Flag[]; test?: { weight: number; reps: number } | null }):
+  Omit<SetFormValue, 'weight'> & { weight: number | null } {
+  if (o.test) return { weight: o.test.weight, reps: o.test.reps, flags: [...o.pulley, 'test'] };
+  if (next) return { weight: next.weight, reps: next.reps, flags: o.pulley };
+  if (sug.kind !== 'new' && sug.weight != null) return { weight: sug.weight, reps: sug.perSet?.[0] ?? sug.reps, flags: o.pulley };
+  return { weight: sug.weight ?? (o.hold || gearOf(o.exercise) === 'no equipment' ? 0 : null), reps: sug.reps, flags: [] };
+}
 
 /**
  * A folded card's count against the plan, and whether the lift is done: its working sets, a test only from 5 reps (owner,
@@ -143,8 +157,8 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   // The rest timer may be changed long after this render (or this card gone): it saves through the settings as they are then.
   const settingsNow = useRef(settings);
   settingsNow.current = settings;
-  const target = nextTarget(store.entries, exercise, st, date, plannedSets, light, undefined, gym);
-  const sug = suggest(store.entries, exercise, st, date, plannedSets, light, gym);
+  // A lift swapped in with nothing of its own starts from the one it replaces, where their loads compare (domain/start).
+  const sug = suggest(store.entries, exercise, st, date, plannedSets, light, gym, swappedFrom);
   // The target as its line says it (and the sheet's head): kind, each set's reps or sets × reps, and the load.
   const targetText = targetLine(sug);
   const [why, setWhy] = useState(false);
@@ -210,10 +224,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
     testNote.current?.scrollIntoView({ block: 'center' });
     testNote.current?.focus({ preventScroll: true });
   }, [seekTest]);
-  const initial: Omit<SetFormValue, 'weight'> & { weight: number | null } = testing && due ? { weight: due.weight, reps: due.reps, flags: [...pulley, 'test'] }
-    : next ? { weight: next.weight, reps: next.reps, flags: pulley }
-    : target ? { weight: target.weight, reps: aim(0, target.weight) ?? target.reps, flags: pulley }
-    : { weight: hold || gearOf(exercise) === 'no equipment' ? 0 : null, reps: st.repMin, flags: [] };
+  const initial = cardPrefill(sug, next, { exercise, hold, pulley, test: testing ? due : null });
 
   async function addSet(v: SetFormValue): Promise<boolean> {
     setPr(null);
@@ -348,13 +359,12 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
       {aside}
       {last && <p className="muted card-last">Last ({fmtDay(last.date, realToday)}): {last.sets.map((s, i) => <Fragment key={s.id}>{i > 0 && ' · '}<span className="nw">{fmtSet(s)}</span></Fragment>)}</p>}
       {swappedFrom && <p className="muted card-last">For {swappedFrom}{from && <> · last {from.sets.map((s, i) => <Fragment key={s.id}>{i > 0 && ' · '}<span className="nw">{fmtSet(s)}</span></Fragment>)}</>}</p>}
-      {(target || sug.kind === 'new') && (
-        <p className="target" aria-label="Target">
-          {/* The "?" stands where the target's glyph was, as on the rest bar: why this target, line by line (WhyWeight). */}
-          <button type="button" className="why-btn" aria-label="Why this weight" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="help" size={22} /></button>
-          <span>{targetText}{fmtPerSide(sug.weight ?? 0, exercise, plates) && <span className="target-warm muted">{fmtPerSide(sug.weight ?? 0, exercise, plates)}</span>}{sug.warmups.length > 0 && <span className="target-warm muted">warm-up {fmtRamp(sug)}</span>}{sug.why && <span className="target-warm muted target-why">{sug.why}</span>}</span>
-        </p>
-      )}
+      {/* Always a target (owner, 2026-12-07): with nothing to go on, the start and what to pick for it. */}
+      <p className="target" aria-label="Target">
+        {/* The "?" stands where the target's glyph was, as on the rest bar: why this target, line by line (WhyWeight). */}
+        <button type="button" className="why-btn" aria-label="Why this weight" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="help" size={22} /></button>
+        <span>{targetText}{fmtPerSide(sug.weight ?? 0, exercise, plates) && <span className="target-warm muted">{fmtPerSide(sug.weight ?? 0, exercise, plates)}</span>}{sug.warmups.length > 0 && <span className="target-warm muted">warm-up {fmtRamp(sug)}</span>}{sug.why && <span className="target-warm muted target-why">{sug.why}</span>}</span>
+      </p>
       {why && <WhyWeightSheet exercise={exercise} target={targetText} s={sug} today={realToday} onClose={() => setWhy(false)} />}
       <ol className="sets" aria-label={`Sets for ${exercise}`}>
         {today.map((s, i) => (

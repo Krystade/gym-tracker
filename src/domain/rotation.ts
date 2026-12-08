@@ -285,7 +285,7 @@ const NEAR_DAYS = 42;
 export interface Carry { weight: number; reps: number; e1rm: number; basis: 'history' | 'catalog' }
 
 /** The two lifts' levels at their nearest sessions within NEAR_DAYS (the new lift's latest): ln(e1RM_to / e1RM_from) and its variance. */
-function historyRatio(core: Core, from: string, to: string): { mean: number; v: number } | null {
+export function historyRatio(core: Core, from: string, to: string): { mean: number; v: number } | null {
   const lt = core.lifts.get(key(to))?.level.at(-1), lf = core.lifts.get(key(from))?.level;
   if (!lt || !lf?.length) return null;
   let best: (typeof lf)[number] | null = null;

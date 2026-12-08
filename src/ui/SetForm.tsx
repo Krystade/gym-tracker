@@ -150,6 +150,17 @@ export function SetForm({ exercise, initial, submitLabel, onSubmit, onDelete, on
     const t = setInterval(() => setReps(String(held(startedAt))), 250);
     return () => clearInterval(t);
   }, [timing, startedAt]);
+  // An untouched new-set form follows the suggestion as it changes (owner, 2026-12-07: a set put back with Undo, sets synced in
+  // from another device, or the log arriving late left the steppers at the old next set while the card's line moved on). Only
+  // what changed moves; a form with anything typed in it (or a draft) is his, and a running hold keeps its seconds.
+  const shown = useRef({ weight: initial.weight, reps: initial.reps });
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = { weight: initial.weight, reps: initial.reps };
+    if (!keepDraft || dirty.current || timing) return;
+    if (was.weight !== initial.weight) setWeight(initial.weight == null ? '' : String(initial.weight));
+    if (was.reps !== initial.reps) setReps(initial.reps == null ? '' : String(initial.reps));
+  }, [keepDraft, initial.weight, initial.reps, timing]);
   // The set's own timer (setTimer): when it started, only from a tap on Start (owner, 2026-11-30). Its running time ticks in
   // SetClock alone, so the form doesn't re-render.
   const timesSet = !!setTimer && !hold;

@@ -1,8 +1,12 @@
 import { isHold, isHoldLift } from './care';
-import { defaultSettings, isIsolationLift, isTest, isWorking, nextTarget, rangePart, type ExerciseSettings, type Target, type TargetPart } from './progression';
+import { defaultSettings, isIsolationLift, isTest, isWorking, lighten, nextTarget, rangePart, type ExerciseSettings, type Target, type TargetPart } from './progression';
 import { floorRung, ladderOf, nextRung, type Ladder } from './learn/ladder';
 import type { DayPlan, Program } from './program';
-import { daySets, sameExercise, sessionsFor, learnable } from './stats';
+import { daySets, liftSets, sameExercise, sessionsFor, learnable } from './stats';
+import { startEstimate, type StartEstimate } from './start';
+import { tagsOf } from './learn/tags';
+import { bodyShare } from './learn/bodyweight';
+import { fmtWeight } from './format';
 import { testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
 import { coreBefore, decay, logBefore } from './learn';
@@ -78,25 +82,31 @@ const rampFor = (entries: SetEntry[], exercise: string, st: ExerciseSettings, da
 /**
  * What to do next time: weight and reps from double progression, sets from the program or last session. Ignores `date`'s own sets.
  * `light`: a light week is on (item 06): its target, and its sets (half). `gym`: where it's done today, when known (Full stack).
+ * `from`: the lift it was swapped in for today, if it was: with nothing of its own, its start is carried over from that one first.
  */
-export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned: number | null, light = false, gym?: string): Suggestion {
+export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned: number | null, light = false, gym?: string, from?: string): Suggestion {
   entries = learnable(entries); // the log without sets marked not used (stats.learnable)
-  const t = nextTarget(entries, exercise, st, date, planned, light, undefined, gym);
-  // Sets as in the last session of working sets: a test counts toward the weight, not the set count.
+  // Sets as in the last session of working sets: a test counts toward the weight, not the set count; warm-ups alone, toward neither.
   const training = (e: SetEntry) => isWorking(e) && !isTest(e);
-  const last = sessionsFor(entries, exercise).find((x) => x.date < date && !(x.sets.some(isTest) && !x.sets.some(training)));
+  const last = sessionsFor(entries, exercise).find((x) => x.date < date
+    && (x.sets.some(training) || (!x.sets.some(isTest) && !x.sets.every((e) => e.flags.includes('warmup')))));
   const lastWorking = last ? last.sets.filter(training).length : 0;
   const [sets, setsFrom]: [number, Suggestion['setsFrom']] =
     planned != null ? [planned, 'program'] : lastWorking ? [lastWorking, 'last'] : [3, 'default'];
-  const clamped = t?.kind === 'light' ? t.perSet!.length : Math.min(6, Math.max(1, sets));
   const unit = isHoldLift(exercise, entries) ? ' s' : '';
+  let t = nextTarget(entries, exercise, st, date, planned, light, undefined, gym);
+  // Nothing of its own to go on: a start carried over from a lift it compares with (domain/start), lightened in a light week.
+  const start = t ? null : startEstimate(entries, exercise, st, date, { from, gym });
+  if (start) t = startTarget(start, st, exercise, light ? Math.min(6, Math.max(1, sets)) : 0);
+  if (t && start && light) t = lighten(t, entries, exercise, st, date, planned);
+  const clamped = t?.kind === 'light' ? t.perSet!.length : Math.min(6, Math.max(1, sets));
   // How many sets: the plan's, last time's, or 3. A light week's are its own (its line says so).
   const setsPart: TargetPart = { key: 'sets', what: 'Sets', value: `${clamped}`, evidence: setsFrom === 'program' ? { ev: 'b', method: 'today’s plan' }
     : setsFrom === 'last' ? { ev: 'b', method: 'as many as last time' } : { ev: 'c', note: 'default 3 until a session or a plan says otherwise' } };
-  if (!t) return { unit, weight: null, reps: st.repMin, repMax: st.repMax, sets: clamped, setsFrom, kind: 'new', warmups: [],
-    reason: `No history yet: pick a weight you can do about ${st.repMax} times, and log every set.`,
-    parts: [{ key: 'new', what: 'No history yet', value: `pick a weight you can do about ${st.repMax}${unit || ' times'}`, evidence: { ev: 'c', note: 'nothing logged to go on: your first sets set it' } },
-      rangePart(st, exercise, !!unit), setsPart] };
+  if (!t) {
+    const { part, ...s } = newStart(entries, exercise, st, date, unit);
+    return { ...s, repMax: st.repMax, sets: clamped, setsFrom, kind: 'new', warmups: [], parts: [part, rangePart(st, exercise, !!unit), setsPart] };
+  }
   const top = t.range?.repMax ?? st.repMax;
   // Item 14: up from help (a weight at or below bodyweight) is less help.
   const up = t.weight <= 0 ? `${t.step ?? st.increment} lb less help` : `+${t.step ?? st.increment} lb`;
@@ -105,9 +115,10 @@ export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSetti
       : `Range topped two sessions running (${t.done!.total}${unit || ' reps'} last time, within 2 of ${t.done!.sets} × ${top}${unit}), so ${up}.`)
       + (t.dial ? ` Your recent sets put your e1RM near ${t.dial.e1rm} lb, so ${t.dial.steps === 2 ? 'two steps up, ' : ''}${t.perSet!.join(' · ')} there leaves about 2 in reserve.` : '')
       + (t.drop ? ` Each set aims at last time’s less ${Math.round(Math.max(0, t.drop.mean) * 2) / 2}: what your ${t.drop.all} weight increases cost you.` : '')
-    : t.kind === 'repeat' ? 'Last time had no complete sets: repeat the weight and log every rep.'
+    : t.kind === 'repeat' ? (t.why ? `${t.why}, and log every rep.` : 'Last time had no complete sets: repeat the weight and log every rep.')
     : t.kind === 'maxed' ? `You held about ${st.repMax}${unit} a set: add weight, or move to a harder variation.`
     : t.kind === 'test' ? `Your test set puts ${st.repMax} reps at about ${t.weight} lb, so that’s the working weight now.`
+    : t.kind === 'carry' && start ? `No history yet: an estimate from your ${start.from} (${BASIS[start.basis]}), on the light side. Adjust after the first set.`
     : t.kind === 'carry' ? `An estimate carried over from your ${st.seed?.from ?? 'last variation'}, on the light side: adjust after the first set.`
     : t.kind === 'hold' ? `${t.why}. Same weight and reps as last time.`
     : t.kind === 'light' ? `${t.why}. Your normal targets pick up again after the week.`
@@ -116,10 +127,60 @@ export function suggest(entries: SetEntry[], exercise: string, st: ExerciseSetti
       + (t.range?.how === 'top' ? ` Your increases cost about ${Math.round(Math.max(0, t.drop?.mean ?? 0) * 2) / 2} reps here, so ${t.range.repMin}–${t.range.repMax} before the next weight.` : '')
     : `Same weight; beat last time with ${t.reps}${unit}+ on every set.`;
   // One target a set: the plan's count, or last time's; a set past last time's aims at the last one's number.
-  const perSet = t.perSet && Array.from({ length: clamped }, (_, i) => t.perSet![Math.min(i, t.perSet!.length - 1)]);
+  const aims = t.perSet;
+  const perSet = aims && Array.from({ length: clamped }, (_, i) => aims[Math.min(i, aims.length - 1)]);
+  // The line's few words: the rule a set at a time, or where a start's weight came from.
+  const why = perSet ? t.why : t.kind === 'carry' && start ? `From your ${start.from}, on the light side: adjust after the first set` : undefined;
   return { unit, weight: t.weight, reps: perSet ? Math.min(...perSet) : t.reps, repMax: st.repMax, top, ...(t.parts.some((p) => p.key === 'stack') && { stacked: true as const }), sets: clamped, setsFrom, kind: t.kind, reason,
-    warmups: warmAlready(entries, exercise, date) ? [] : rampFor(entries, exercise, st, date, t.weight), ...(perSet && { perSet, why: t.why }),
+    warmups: warmAlready(entries, exercise, date) ? [] : rampFor(entries, exercise, st, date, t.weight), ...(perSet && { perSet }), ...(why && { why }),
     parts: t.kind === 'light' ? t.parts : [...t.parts, setsPart] };
+}
+
+/** How a start's ratio between the two lifts was had, in a few words. */
+const BASIS: Record<StartEstimate['basis'], string> = { catalog: 'the catalog’s ratio between the two', history: 'the ratio your sessions of both show', alike: 'a lift like it: the same movement and gear' };
+
+/**
+ * A start carried over (domain/start) as a target: the estimate at the range's bottom, with its lines for "Why this weight". `sets`:
+ * that many sets at it, for a light week to halve (0: none listed, so the line reads "3 × 8+").
+ */
+function startTarget(s: StartEstimate, st: ExerciseSettings, exercise: string, sets: number): Target {
+  const method = s.basis === 'alike'
+    ? `its fatigue-adjusted e1RM (the learning core), taken as alike (${Math.round(s.sim * 100)} % similar: the same movement and gear) at its low end, by the spread your alike lifts show; the weight leaves the range’s bottom plus your usual reps in reserve`
+    : `its fatigue-adjusted e1RM (the learning core) × ${BASIS[s.basis]}, at its low end; the weight leaves the range’s bottom plus your usual reps in reserve`;
+  const parts: TargetPart[] = [
+    { key: 'new', what: 'No history yet', value: `an estimate from your ${s.from}: adjust after the first set`, evidence: { ev: 'c', note: 'nothing of its own logged: a lift it compares with stands in until your first sets' } },
+    { key: 'similar', what: `From your ${s.from}`, value: `e1RM about ${Math.round(s.e1rm)} lb → ${fmtWeight(s.weight)} lb × ${s.reps}+`, evidence: { ev: 'b', method } },
+    rangePart(st, exercise, false),
+  ];
+  return { kind: 'carry', weight: s.weight, reps: s.reps, last: [], ...(sets > 0 && { perSet: Array<number>(sets).fill(s.reps) }), text: `Estimate: ${fmtWeight(s.weight)} lb × ${s.reps}+`, parts };
+}
+
+/**
+ * The start for a lift with nothing to carry over from (owner, 2026-12-07), never a weight made up: the range's bottom, and a
+ * weight to pick for it; a lift whose load is the body at bodyweight (help below 0 where it takes help); a hold for its bottom's
+ * seconds, at bodyweight unless it's held with a weight.
+ */
+function newStart(entries: readonly SetEntry[], exercise: string, st: ExerciseSettings, date: string, unit: '' | ' s'):
+  { unit: '' | ' s'; weight: number | null; reps: number; why: string; reason: string; part: TargetPart } {
+  const n = st.repMin, imp = tagsOf(exercise).imp;
+  // A hold with sets logged as reps before it was timed has history, only no seconds.
+  const head = unit && liftSets(entries, exercise).some((e) => e.date < date) ? 'No timed sets yet' : 'No history yet';
+  const part = (value: string, note: string): TargetPart => ({ key: 'new', what: head, value, evidence: { ev: 'c', note } });
+  if (unit) {
+    const body = imp == null || imp === 'bodyweight';
+    const what = body ? `hold about ${n} s to start` : `pick a weight you could hold about ${n} s with`;
+    return { unit, weight: body ? 0 : null, reps: n, why: body ? `Hold about ${n} s to start` : `Pick a weight you could hold about ${n} s with`,
+      reason: `${head}: ${what}${body ? ', the range’s bottom' : ''}, and log every set.`, part: part(what, 'a hold starts at its range’s bottom: your first holds set it') };
+  }
+  const share = bodyShare(exercise) != null;
+  if (share || imp === 'bodyweight') {
+    const help = share ? `, with help (a weight below 0) if ${n} is out of reach` : '';
+    return { unit, weight: 0, reps: n, why: `Bodyweight to start: aim for ${n}${help}`, reason: `${head}: start at bodyweight and aim for ${n}${help}, and log every set.`,
+      part: part(`bodyweight, aim for ${n}`, 'a lift whose load is the body starts at bodyweight: your first sets set the reps') };
+  }
+  return { unit, weight: null, reps: n, why: `Pick a weight you could do about ${n} reps with`,
+    reason: `${head}, and no lift of yours like it to estimate from: pick a weight you could do about ${n} reps with, and log every set.`,
+    part: part(`pick a weight you could do about ${n} reps with`, 'nothing logged to go on, and no lift of yours like it (the same movement, on gear whose weights compare) to carry a weight over from: your first sets set it') };
 }
 
 /**

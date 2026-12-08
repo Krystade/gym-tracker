@@ -219,7 +219,7 @@ export interface Target {
 export type Evidence = { ev: 'a'; cite: string } | { ev: 'b'; method: string } | { ev: 'c'; note: string };
 /** Which input a line is. */
 export type TargetInput = 'last' | 'seed' | 'test' | 'range' | 'goal' | 'progress' | 'hits' | 'rir' | 'step' | 'drop' | 'fit'
-  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away' | 'dial' | 'below';
+  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away' | 'dial' | 'below' | 'similar';
 /** One input to a target: `what` it is (and the `date` it's from), its `value` here, and its evidence. */
 export interface TargetPart { key: TargetInput; what: string; value: string; evidence: Evidence; date?: string }
 
@@ -463,7 +463,7 @@ export function nextTarget(entries: SetEntry[], exercise: string, st: ExerciseSe
  * about 10 % lighter on the lift's loadable weights (a typed increment wins), the range's bottom, stopping about 3 short (1–3 RIR
  * further from failure). Help or bodyweight keeps its load (the body can't be made lighter); a hold, its seconds' bottom.
  */
-function lighten(t: Target, entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned?: number | null): Target {
+export function lighten(t: Target, entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned?: number | null): Target {
   const unit = isHoldLift(exercise, entries) ? ' s' : '';
   const n = planned ?? t.perSet?.length ?? Math.max(1, t.last.filter((x) => isWorking(x) && !isTest(x)).length);
   const sets = Math.max(1, Math.round(n * LIGHT.volume));
@@ -661,8 +661,13 @@ const belowPart = (from: number, reps: string, range: string, value: string, dat
 function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned: number | null | undefined, rules: TargetRules, gym?: string): Target | null {
   const hold = isHoldLift(exercise, entries);
   // A hold reads only its timed sets: a set logged as reps before the lift became timed is no number of seconds (round 32).
-  const before = sessionsFor(entries, exercise).filter((x) => x.date < date && !lightSession(x.sets))
+  const sessions = sessionsFor(entries, exercise).filter((x) => x.date < date)
     .flatMap((x) => { if (!hold) return [x]; const sets = x.sets.filter(isTimedSet); return sets.length ? [{ ...x, sets }] : []; });
+  // A light week's sessions are skipped, unless they are all there is (owner, 2026-12-07: a lift first done in a light week said
+  // "No history yet" after it): then they are last time, stopped short or not.
+  const full = sessions.filter((x) => !lightSession(x.sets));
+  const lightOnly = !full.length && sessions.length > 0;
+  const before = lightOnly ? sessions : full;
   // Just rotated in: the carried-over estimate, until the first session since the switch.
   const seed = st.seed;
   if (seed && date >= seed.date && !before.some((x) => x.date >= seed.date && x.sets.some(isWorking))) {
@@ -674,8 +679,10 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     return { kind: 'carry', weight: seed.weight, reps: seed.reps, last: before[0]?.sets ?? [], text: `Estimate: ${lb(seed.weight)} × ${seed.reps}+`, parts };
   }
   if (!before.length) return null;
-  // The session to progress from: the last one that isn't only test sets.
-  const at = before.findIndex((x) => x.sets.some(isTraining) || !x.sets.some(isTest));
+  // The session to progress from: the last one that isn't only test sets, nor only warm-ups (a ramp set and then nothing says
+  // nothing of the working weight: owner, 2026-12-07, it made the target the warm-up's weight).
+  const warmOnly = (x: { sets: SetEntry[] }) => x.sets.every((e) => e.flags.includes('warmup'));
+  const at = before.findIndex((x) => x.sets.some(isTraining) || (!x.sets.some(isTest) && !warmOnly(x)));
   // A test newer than it resets the working weight: the weight its e1RM (reps in reserve counted) gives at the top of the range.
   const tests = (at < 0 ? before : before.slice(0, at)).flatMap((x) => x.sets.filter((t) => isTest(t) && isWorking(t)));
   const testE1rm = (t: SetEntry) => e1rm({ ...t, reps: (t.reps as number) + (t.rir ?? 0) }) ?? 0;
@@ -705,11 +712,17 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   const body = !unit && bodyShare(exercise) != null;
   const load = (x: SetEntry) => (body ? addedLoad(x) : x.weight);
   const parts: TargetPart[] = [lastPart(last, load, unit ? ' s' : '')];
+  if (lightOnly) parts.push({ key: 'light', what: 'Only light-week sessions so far', value: 'from them, until a full one',
+    evidence: { ev: 'c', note: 'a light week stops short on purpose, but it is all there is to go on' } });
   if (!working.length) {
     const w = Math.max(...last.sets.map(load));
-    parts.push({ key: 'progress', what: 'No complete sets last time', value: 'repeat the weight', evidence: { ev: 'c', note: 'nothing whole to add reps to' } },
-      rangePart(st, exercise, hold));
-    return { kind: 'repeat', weight: w, reps: st.repMin, last: last.sets, text: `Repeat ${lb(w)} and log every rep`, parts };
+    // Said as what last time was: only warm-ups (none with working sets before them), only a test it can't read as an e1RM (past
+    // 20 reps, or at bodyweight), or sets with no whole reps (partials, a set logged without reps).
+    const [what, value, note] = warmOnly(last) ? ['Only warm-ups last time', 'start from their weight', 'a warm-up is lighter than the work: your first working set says where you are']
+      : last.sets.every((x) => isTest(x) || x.flags.includes('warmup')) ? ['Only a test last time', 'its weight again', 'a test past 20 reps, or at bodyweight, reads no e1RM: its weight is the start']
+      : ['No complete sets last time', 'repeat the weight', 'nothing whole to add reps to'];
+    parts.push({ key: 'progress', what, value, evidence: { ev: 'c', note } }, rangePart(st, exercise, hold));
+    return { kind: 'repeat', weight: w, reps: st.repMin, last: last.sets, why: `${what}: ${value}`, text: `Repeat ${lb(w)} and log every rep`, parts };
   }
   const heaviest = Math.max(...working.map(load));
   // Items 01–03 for loaded rep lifts: the learned step and drop, and the range fitted to them.
