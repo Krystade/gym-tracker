@@ -947,9 +947,9 @@ p + .sync-form, p + .field { margin-top: 12px; }
 .gym-ex { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
 .gym-ex li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 .gym-ex li > button.primary { width: 100%; }
-/* Long gym names ellipsise like the profile chips, and Delete keeps to one line. */
 /* 12px off the Gym name card under them, as the groups are spaced (they sat flush on it, a second row of them too). */
 .gym-chips { margin-bottom: 12px; }
+/* Long gym names ellipsise like the profile chips, and Delete keeps to one line. */
 .gym-chips .chip { max-width: 45vw; overflow: hidden; white-space: nowrap; }
 .gym-chips .pname, .gym-delete .pname { overflow: hidden; text-overflow: ellipsis; }
 .gym-delete { white-space: nowrap; }
