@@ -464,6 +464,26 @@ test('a sheet with a field rides above the keyboard: the thread’s message box 
   await Promise.all([pa.context().close(), pb.context().close()]);
 });
 
+// Owner's 13 mini mid-rest and a friend's bigger phone while scrolling, 2026-12-07: the tab bar half off the bottom of the
+// screen, or gone and back. The pin had measured the gap against the layout's height (clientHeight), and where the screen
+// (innerHeight and the visual viewport together) is taller than the layout it moved the bar down by the difference. The bar
+// stays on the bottom edge however tall the screen grows or shrinks under a scroll, with no field focused.
+test('a screen taller than the layout, growing and shrinking while scrolling, never moves the tab bar off the bottom', async ({ page }) => {
+  await notched(page);
+  await fakeViewport(page);
+  await page.clock.install({ time: new Date('2026-10-02T18:00:00') });
+  await page.goto('/');
+  const H = 812;
+  await expect(page.locator('nav.tabs')).toBeVisible();
+  await expect.poll(() => tabBottom(page)).toBe(H);
+  for (const tall of [H + 50, H + 20, H + 90, H]) {
+    await vv(page, { height: tall, inner: true });
+    await page.evaluate(() => dispatchEvent(new Event('scroll')));
+    await page.waitForTimeout(150);
+    expect(await tabBottom(page), `screen ${tall} tall over a ${H} layout`).toBe(H);
+  }
+});
+
 // Owner's 13 mini, 2026-12-07, on iOS 26: the same thread, typing, and again only the bubbles above the keyboard, the message
 // box under it. iOS 26 shrinks innerHeight with the visual viewport while the keyboard is up, so the pin, measuring the keyboard
 // against innerHeight, found none. The sheet is fixed in the layout viewport, which keeps its height: measured against that.
