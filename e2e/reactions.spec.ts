@@ -1,9 +1,10 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { drag, hold, mid } from './finger';
 import { check, clean, notched, type Allow } from './layout';
 import { goto } from './nav';
 import { account, befriend, EMU, PASSWORD, put, rand, Ts, type Seeded } from './seed';
+import { fakeViewport, vv } from './visualViewport';
 
 // Reactions (a long press on a bubble) and replies (a swipe right, or the menu's Reply) between two synthetic accounts on the
 // emulators, on the 13 mini's 375×812 with its notch and home-bar insets. Synthetic names and words only.
@@ -11,11 +12,12 @@ const SHOTS = 'screenshots/reactions';
 mkdirSync(SHOTS, { recursive: true });
 test.use({ serviceWorkers: 'block', reducedMotion: 'reduce' });
 
-/** Signed in as `who` on Friends, on the real clock (a hold is timed). */
-async function phone(browser: Browser, who: Seeded) {
+/** Signed in as `who` on Friends, on the real clock (a hold is timed); `before` readies the page before the app loads. */
+async function phone(browser: Browser, who: Seeded, before?: (page: Page) => Promise<void>) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${process.env.E2E_PORT ?? 4173}`, localStorage: [{ name: 'gym-tracker:walkthrough', value: 'done' }] }] } });
   const page = await ctx.newPage();
   await notched(page);
+  await before?.(page);
   await page.goto('/');
   await goto(page, 'Friends');
   await page.getByRole('button', { name: 'Sign in or create an account' }).click();
@@ -217,6 +219,87 @@ test('a swipe right sets the reply line; the reply shows its quote on both phone
   await expect(got.getByRole('button', { name: /^In reply to / })).toHaveAttribute('aria-label', `In reply to you: ${first}`);
 });
 
+test('with the keyboard up (iOS 26: innerHeight short with it), a held bubble’s reactions and menu stay on the part of the screen left', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const [a, b] = await Promise.all([account(request), account(request)]);
+  await befriend(request, a, b);
+  const now = Date.now();
+  // The newest at the longest a message can be (140), so under it there's no room for the menu above the keyboard.
+  const t = (k: number) => (k < 9 ? `Line ${k + 1} about the session tonight` : `Line 10 about ${'the heavy rows by the window rack if it is free, chalk in the bag, see you at six '.repeat(2)}`.slice(0, 140));
+  for (let k = 0; k < 10; k++) await say(request, k % 2 ? a : b, k % 2 ? b : a, now - 900_000 + k * 60_000, { t: t(k) });
+  const pa = await phone(browser, a, fakeViewport);
+  const sheet = await thread(pa, b);
+  const list = sheet.getByRole('list', { name: 'Messages' });
+  const field = sheet.getByRole('textbox', { name: /^Message / });
+  const menu = layer(sheet);
+  const H = 812, KB = 328;
+  const rect = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+  await field.focus();
+  // Both ways the phone shows it (e2e/viewport.spec): the screen at the top of the layout, and panned down by the keyboard.
+  for (const offsetTop of [0, KB]) {
+    await vv(pa, { offsetTop, height: H - KB, inner: true });
+    expect(await pa.evaluate(() => [innerHeight, document.documentElement.clientHeight]), 'iOS 26: innerHeight short, the layout not').toEqual([H - KB, H]);
+    const foot = offsetTop + H - KB;
+    await expect.poll(() => rect(sheet).then((r) => r.bottom), 'the sheet’s foot on the keyboard').toBe(foot);
+    // The newest bubble (by the box, the menu's foot side) and the oldest (scrolled to, at the sheet's top).
+    for (const [end, text] of [['foot', 'Line 10 about'], ['top', 'Line 1 about']] as const) {
+      await list.evaluate((el, end) => { el.scrollTop = end === 'top' ? 0 : el.scrollHeight; }, end);
+      const msg = bubble(sheet, text);
+      await expect(msg).toBeInViewport();
+      expect(await hold(msg, await mid(msg))).toBe(true);
+      await expect(menu).toBeVisible();
+      const top = Math.max(offsetTop, (await rect(sheet)).top);
+      for (const part of [menu.locator('.bm-lift'), menu.getByRole('group', { name: 'Reactions' }), menu.getByRole('group', { name: 'Actions', exact: true })]) {
+        const r = await rect(part);
+        const what = `${await part.evaluate((el) => el.className)}, ${end} bubble, screen at ${offsetTop}`;
+        expect(r.top, `${what}: under the sheet’s top, on the screen`).toBeGreaterThanOrEqual(top);
+        expect(r.bottom, `${what}: above the keyboard`).toBeLessThanOrEqual(foot);
+        expect(r.left, what).toBeGreaterThanOrEqual(0);
+        expect(r.right, what).toBeLessThanOrEqual(375);
+      }
+      await pa.screenshot({ path: `${SHOTS}/keyboard-${offsetTop}-${end}.png` });
+      // Escape closes the menu (not the sheet), and the box still has the keyboard.
+      await pa.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(sheet).toBeVisible();
+      await expect(field).toBeFocused();
+    }
+  }
+});
+
+test('a contextmenu (a right click, or what a long press sends) opens the same menu, and no menu of the browser’s', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const [a, b] = await Promise.all([account(request), account(request)]);
+  await befriend(request, a, b);
+  await say(request, b, a, Date.now() - 60_000, { t: 'Rows first tonight?' });
+  const pa = await phone(browser, a);
+  const sheet = await thread(pa, b);
+  const msg = bubble(sheet, 'Rows first tonight?');
+  const menu = layer(sheet);
+  // The event itself, as the browser sends it: taken (its default prevented), and the menu up over the lifted bubble.
+  const prevented = await msg.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    el.querySelector('.bubble-text')!.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('group', { name: 'Reactions' }).getByRole('button')).toHaveCount(6);
+  await expect(menu.getByRole('group', { name: 'Actions', exact: true }).getByRole('button')).toHaveText(['Reply', 'Copy']);
+  await expect(msg).toHaveAttribute('data-lifted', 'true');
+  // Not from the keyboard: nothing in it takes focus.
+  await expect(menu.getByRole('button', { name: '💪 Strong' })).not.toBeFocused();
+  await pa.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  // A right click: the same, and a reaction from it lands on the bubble.
+  await msg.locator('.bubble-text').click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('button', { name: '🔥 Fire' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(msg.locator('.rx.me')).toHaveText('🔥');
+});
+
 test('layout: quotes and reactions both sides, the menu near the top and the foot, the reply line, at their longest', async ({ browser, request }, info) => {
   test.setTimeout(180_000);
   // 20-character handles (the most a username can be), shown as @handle (no display name: the longest a name shows).
@@ -291,10 +374,23 @@ test('layout: quotes and reactions both sides, the menu near the top and the foo
   // A sticker held: lifted as it shows, Reply and Favourite.
   const st = sheet.locator('li.bubble.sticker');
   await st.scrollIntoViewIfNeeded();
+  await st.screenshot({ path: `${SHOTS}/sticker-thread.png` });
   await hold(st, await mid(st.locator('img')));
   await expect(layer(sheet).getByRole('group', { name: 'Actions', exact: true }).getByRole('button')).toHaveText(['Reply', 'Favourite']);
   await check(page, info, found, 'reactions-menu-sticker', allow);
   await page.screenshot({ path: `${SHOTS}/menu-sticker.png` });
+  await layer(sheet).locator('.bm-lift').screenshot({ path: `${SHOTS}/sticker-lifted.png` });
+  // Its time reads as it does in the thread: on the scrim, a grey as far from it (5.2:1) as --text-3 is from the sheet.
+  const contrast = (l: Locator) => l.evaluate((el) => {
+    const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map((v) => { const s = Number(v) / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    // The sheet's colour, and over it the scrim when it's the lifted copy's (rgb(9 10 12 / 0.78)).
+    const sheet = getComputedStyle(el.closest('.thread-sheet')!).backgroundColor.match(/[\d.]+/g)!.map(Number);
+    const bg = el.closest('.bm-layer') ? sheet.slice(0, 3).map((c, i) => 0.78 * [9, 10, 12][i] + 0.22 * c) : sheet.slice(0, 3);
+    const t = lum(getComputedStyle(el).color), u = lum(`rgb(${bg.join(',')})`);
+    return (Math.max(t, u) + 0.05) / (Math.min(t, u) + 0.05);
+  });
+  const inThread = await contrast(st.locator('time')), lifted = await contrast(layer(sheet).locator('.bm-lift time'));
+  expect(Math.abs(lifted - inThread), `the lifted time ${lifted.toFixed(2)}:1, in the thread ${inThread.toFixed(2)}:1`).toBeLessThan(0.1);
   await page.keyboard.press('Escape');
   await expect(layer(sheet)).toHaveCount(0);
 
