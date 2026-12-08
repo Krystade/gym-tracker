@@ -32,6 +32,17 @@ test('before training on a digest week, with a ping and an unseen workout: the f
   const page = await signedIn(browser, me, T, notched);
   await goto(page, 'Today');
   await buildProgram(page);
+  // The daily spin sits above the plan (owner 2026-12-07, mock A): the wheel until it's spun, then a slim row for the day.
+  // A1's first screen is the one after the day's spin.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const wheel = page.getByRole('region', { name: 'Daily spin' });
+  expect((await wheel.boundingBox())!.y).toBeLessThan((await plan(page).boundingBox())!.y);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await wheel.getByRole('button', { name: 'Spin', exact: true }).click();
+  await wheel.getByRole('button', { name: 'Nice' }).click();
+  const spun = page.getByRole('group', { name: 'Daily spin' });
+  await expect(spun).toContainText('Today’s spin');
+  expect((await spun.boundingBox())!.y).toBeLessThan((await plan(page).boundingBox())!.y);
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // Everything above the plan that the day can put there: Ready open (Energy, Weight, Week), and the ping.

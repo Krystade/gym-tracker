@@ -1881,6 +1881,42 @@ test('Buddies at their longest: a 20-character name in one word, five-digit poin
   clean(found);
 });
 
+test('The daily spin at its biggest: 240-set sessions make three-digit prizes; the card, a spin’s result, the Odds sheet, the slim row', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const found: string[] = [];
+  await notched(page);
+  // Sounds off (capture's choice, which the spin follows): nothing makes an AudioContext.
+  await page.addInitScript(() => localStorage.setItem('gym-tracker:pref:device|capture:sound', 'false'));
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // lands at once: the audit reads the wheel at rest
+  await page.clock.install({ time: T });
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Daily spin' });
+  await expect(card).toBeVisible(); // the database is open
+  // A 240-set session a week for eight weeks before today: a spin then averages about 35 points, its top prize over 100.
+  for (let w = 1; w <= 8; w++) await bulk(page, add(iso(T), -7 * w), 1, 240);
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(card.locator('.spin-slice.top text')).toHaveText(/^\d{3}$/, { timeout: 60_000 });
+  await card.scrollIntoViewIfNeeded();
+  await check(page, info, found, 'spin-card');
+  await card.getByRole('button', { name: 'Spin', exact: true }).click();
+  await expect(card.locator('.spin-won')).toBeVisible();
+  await check(page, info, found, 'spin-result');
+  // The result as the screen shows it (the full-page PNG has the fixed tab bar over it).
+  await card.getByRole('button', { name: 'Nice' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `screenshots/layout/${info.project.name}/spin-result-view.png` });
+  await card.getByRole('button', { name: 'Odds' }).click();
+  const odds = page.getByRole('dialog', { name: 'Daily spin odds' });
+  await expect(odds.getByRole('list', { name: 'Prizes' }).getByRole('listitem')).toHaveCount(6);
+  await expect(odds).toContainText(/\+\d{3} points/);
+  await check(page, info, found, 'spin-odds');
+  await odds.getByRole('button', { name: 'Done' }).click();
+  await card.getByRole('button', { name: 'Nice' }).click();
+  await expect(page.getByRole('group', { name: 'Daily spin' })).toContainText('Today’s spin');
+  await check(page, info, found, 'spin-slim');
+  clean(found);
+});
+
 test('Friends at their longest: a friend’s Days, a day, Lifts and a lift, their gyms, your tag for them, a gym they sent in Friends and the thread, Blocked, Send a gym, an invite', async ({ browser, request }, info) => {
   test.setTimeout(240_000);
   // You and three others at the 20-character username cap, each with a 30-character display name (an accent; yours an emoji);
