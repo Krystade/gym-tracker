@@ -60,7 +60,7 @@ export function DataScreen({ store, profile, programs, gyms, photos, backup, clo
       </Group>
       <Group name="Account and data">
         <AccountRow cloud={cloud} people={people} onClick={() => onOpen('account')} />
-        {PUSH_ON && <Row name="Notifications" sub="Reminders, friends and the weekly recap" onClick={() => onOpen('notifications')} />}
+        {PUSH_ON && <Row name="Notifications" sub="Reminders, friends, icon badge, calendar" onClick={() => onOpen('notifications')} />}
         <Row name="Backup, import and export" sub={[plural(store.entries.length, 'set'), backup.mark === undefined ? null : backup.mark?.at ? `backed up ${time(backup.mark.at)}` : 'no backup yet'].filter(Boolean).join(' · ')}
           note={persisted === false || backup.due ? <><span aria-hidden="true">!</span><span className="sr-only">{backup.due ? 'Photos not backed up' : 'Storage not marked persistent'}</span></> : undefined} warn onClick={() => onOpen('backup')} />
         <Row name="Deleted sets" sub={`Kept ${BIN_DAYS} days, to restore`} note={deleted ? String(deleted) : undefined} onClick={() => onOpen('deleted')} />

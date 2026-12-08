@@ -10,6 +10,7 @@ import { AccountScreen } from './AccountScreen';
 import { BackupScreen } from './BackupScreen';
 import { CycleCard } from './Cycle';
 import { NotificationsCard } from './NotificationsCard';
+import { GlanceCard } from './GlanceCard';
 import { PeopleCard } from './PeopleCard';
 import { WeeklyGoal } from './PrioritiesScreen';
 import { BoardReview } from './BoardReview';
@@ -54,7 +55,10 @@ export function MoreSubScreen({ at, store, programs, profile, rawProfile, body, 
         : at === 'perside' ? <PerSideReview store={store} profile={profileId} onBack={onBack} />
         : at === 'deleted' ? <DeletedList store={store} programs={programs} today={today} />
         : at === 'review' ? (cloud.link && cloud.mine ? <BoardReview uid={cloud.link.uid} /> : <p className="muted">Sign in as the app’s owner to review the board.</p>)
-        : at === 'notifications' ? <NotificationsCard signedIn={cloud.mine} goal={rawProfile.profile.weeklyGoal} entries={store.entries} onSignIn={() => onOpen('account')} />
+        : at === 'notifications' ? (<>
+          <NotificationsCard signedIn={cloud.mine} goal={rawProfile.profile.weeklyGoal} entries={store.entries} onSignIn={() => onOpen('account')} />
+          <GlanceCard signedIn={cloud.mine} uid={cloud.mine ? cloud.link?.uid ?? null : null} />
+        </>)
         : <BackupScreen store={store} profile={rawProfile} body={body} backup={backup} cloud={cloud} onOpenPaste={onOpenPaste} />}
     </>
   );

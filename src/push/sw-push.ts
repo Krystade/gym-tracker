@@ -15,6 +15,8 @@ export interface SwDeps {
   scope: string;
   /** Your private tags for friends, by uid (push/store, kept by state/friendCache); none in tests that don't need them. */
   tags?: () => Promise<Record<string, string> | undefined>;
+  /** What's due today for the opt-in icon badge (push/badge dueFor), 0 when it's off or kept for another day. */
+  due?: () => Promise<number>;
 }
 interface ExtendableEvent { waitUntil(p: Promise<unknown>): void }
 export interface PushEventLike extends ExtendableEvent {
@@ -91,7 +93,8 @@ export function onPush(e: PushEventLike, d: SwDeps): void {
     : d.registration.showNotification(n.title, options);
   // The rest is bookkeeping: none of it may stop the notification, so each failure is its own.
   const extras = Promise.allSettled([
-    n.badge != null ? d.setBadge(n.badge) : Promise.resolve(),
+    // A push's count is friends' unread; the opt-in icon badge's due-today count (push/badge) goes on top of it.
+    n.badge != null ? (d.due?.().catch(() => 0) ?? Promise.resolve(0)).then((x) => d.setBadge(n.badge! + x)) : Promise.resolve(),
     d.record('lastPush', { at: Date.now(), kind: n.data.kind ?? null }),
     d.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => { for (const w of ws) w.postMessage({ type: 'push', kind: n.data.kind ?? null, route: n.data.route ?? null }); }),
   ]);

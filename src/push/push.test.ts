@@ -4,6 +4,7 @@ import {
 } from './payload';
 import { defaultPrefs, withDefaults } from './client';
 import { isRoute, parseOpen, tabOf } from './routes';
+import { dueFor } from './badge';
 import { onNotificationClick, onPush, type PushEventLike, type SwDeps } from './sw-push';
 
 const APP = 'https://krystade.github.io/gym-tracker/';
@@ -174,6 +175,26 @@ describe('service worker push', () => {
     expect(f.d.setBadge).toHaveBeenCalledWith(3);
     expect(f.d.record).toHaveBeenCalledWith('lastPush', expect.objectContaining({ kind: 'test' }));
     expect(win.postMessage).toHaveBeenCalledWith({ type: 'push', kind: 'test', route: null });
+  });
+
+  it('a push’s unread count gets the icon badge’s due-today count on top; another day’s, a failed read or none adds nothing', async () => {
+    const push = (badge: string | null) => ({ data: { json: () => ({ notification: { title: 't', body: 'b', ...(badge != null && { app_badge: badge }), data: { kind: 'message' } } }), text: () => '' } });
+    const f = fakes();
+    onPush({ ...push('3'), waitUntil: f.waitUntil }, { ...f.d, due: async () => 2 });
+    await f.waits[0];
+    expect(f.d.setBadge).toHaveBeenCalledWith(5);
+    const g = fakes();
+    onPush({ ...push('3'), waitUntil: g.waitUntil }, { ...g.d, due: async () => { throw new Error('idb'); } });
+    await g.waits[0];
+    expect(g.d.setBadge).toHaveBeenCalledWith(3);
+    // A push with no count leaves the badge as it was.
+    const h = fakes();
+    onPush({ ...push(null), waitUntil: h.waitUntil }, { ...h.d, due: async () => 2 });
+    await h.waits[0];
+    expect(h.d.setBadge).not.toHaveBeenCalled();
+    expect(dueFor({ date: '2026-12-09', n: 2 }, '2026-12-09')).toBe(2);
+    expect(dueFor({ date: '2026-12-08', n: 2 }, '2026-12-09')).toBe(0);
+    expect(dueFor(undefined, '2026-12-09')).toBe(0);
   });
 
   it('what it shows keeps the tap’s place, `navigate`, as the declarative notification it replaces had it', async () => {

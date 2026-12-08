@@ -73,10 +73,7 @@ import { PastDay, PlannedDay } from './DayReview';
 import { restDatesOf } from '../push/activity';
 import { PUSH_ON } from '../push/config';
 import { setRestDates } from '../push/usePush';
-import { sizing } from '../domain/learn/session';
-import { kneePlan } from '../domain/learn/rest';
-import { warmupCount } from '../domain/suggest';
-import { usualMinutes } from '../domain/timing';
+import { gymCtxOf, quickSlots } from '../domain/glance';
 import { onLift } from '../domain/upNext';
 import { glideTo, holdScrolls, releaseScrolls, switchScrolling } from './switchScroll';
 
@@ -143,14 +140,11 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   const [deloadTaps, setDeloadTaps] = useState(0);
   const tapped = tappedLight(owner);
   const before = useSameRefs(store.entries.filter((e) => e.date < today));
-  const gymCtx = useMemo(() => (gyms.active ? { available: availableSet(gyms.active, [...PROGRAM_LIFTS, ...exerciseNames(before as SetEntry[]), ...gyms.active.include]), include: gyms.active.include } : {}), [gyms.active, before]);
+  const gymCtx = useMemo(() => gymCtxOf(gyms.active, before), [gyms.active, before]);
   // No program: the quick day for the time he usually has (as Suggested today builds it), the session it reads.
   const quickForReady = useMemo(() => {
     if (programs.program || !isToday0) return null;
-    const warm = (ex: string) => warmupCount(before as SetEntry[], ex, today);
-    const size = sizing(before, today, { warmups: warm, knee: kneePlan(before, today) ?? undefined });
-    const mins = usualMinutes(before as SetEntry[], today);
-    return quickDay(profile, before as SetEntry[], today, (sl) => size.seconds(sl) <= mins * 60, gymCtx);
+    return quickSlots(profile, before, today, gymCtx);
   }, [programs.program, isToday0, before, today, profile, gymCtx]);
   // The week's rings (owner, 2026-11-21): the viewed day's calendar week against both goals (domain/weekGoal).
   const week = useMemo(() => ({ goals: goalsFor(profile, store.entries)(date), count: weekCount(store.entries, date) }), [profile, store.entries, date]);

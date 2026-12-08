@@ -1,6 +1,7 @@
 import { loadCloud } from '../cloud/firebase';
 import { PUSH_ON, VAPID_PUBLIC_KEY, WORKER_REACHABLE, WORKER_URL } from './config';
 import type { Activity } from './activity';
+import { setUnread } from './badge';
 
 // The app's side of push: subscribing this phone, the preferences, and the calls the rest timer and the log make.
 // Nothing here runs unless config.ts names a Worker; until this phone is turned on, nothing calls it.
@@ -170,8 +171,8 @@ export function syncMuted(muted: string[]): void {
  * to the Worker so its next push counts on from the truth rather than from the pushes it sent.
  */
 export function syncBadge(n: number): void {
-  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-  try { void (n > 0 ? nav.setAppBadge?.(n) : nav.clearAppBadge?.())?.catch(() => {}); } catch { /* no badges here */ }
+  // The icon shows this plus what's due today when the opt-in icon badge is on (push/badge); the Worker hears the unread alone.
+  setUnread(n);
   const l = load();
   if (!WORKER_REACHABLE || !l.device || l.badge === n) return;
   api('POST', '/badge', { n }).then(() => save({ badge: n }), () => {});

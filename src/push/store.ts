@@ -8,6 +8,11 @@ export interface PushRecords {
   route: { route: string; at: number };
   /** Your private tags for friends, by uid (state/friendCache keeps it in step), for a friend's push to show yours. */
   tags: Record<string, string>;
+  /**
+   * The icon badge's due count (opt-in, push/badge): what's due on `date` (local), for a friend's push to add to its unread
+   * count, so it doesn't overwrite the due count. Another day's counts nothing.
+   */
+  due: { date: string; n: number };
 }
 type Key = keyof PushRecords;
 

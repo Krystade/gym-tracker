@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
@@ -1625,5 +1626,83 @@ describe('limits (r28)', () => {
     await assertFails(inv('tok12347', later(), { note: 'x' }));
     await assertFails(updateDoc(doc(as('alice'), 'users/alice/invites/tok12345'), { expires: later() }));
     await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice/invites/tok12345')));
+  });
+});
+
+describe('the calendar feed (calendars/{token}, users/{uid}/private/calendar)', () => {
+  const T1 = 'tokenAAAAAAAAAAAAAAAAAAAAAAAAAAA1', T2 = 'tokenBBBBBBBBBBBBBBBBBBBBBBBBBBB2';
+  const owner = (uid: string, t: string) => createHash('sha256').update(`${uid}:${t}`).digest('hex');
+  const feed = (uid = 'alice', t = T1) => ({ v: 1, events: JSON.stringify([{ kind: 'gym', date: '2026-12-09', at: '18:00', mins: 60, title: 'Gym' }]), at: serverTimestamp(), o: owner(uid, t) });
+  /** Turning it on, or Reset, as the app does: the token and its feed in one write, an old feed deleted in it. */
+  const start = (uid: string, t: string, old?: string) => {
+    const db = as(uid), b = writeBatch(db);
+    if (old) b.delete(doc(db, `calendars/${old}`));
+    b.set(doc(db, `users/${uid}/private/calendar`), { token: t });
+    b.set(doc(db, `calendars/${t}`), feed(uid, t));
+    return b.commit();
+  };
+  const stop = (uid: string, t: string) => { const db = as(uid); return writeBatch(db).delete(doc(db, `calendars/${t}`)).delete(doc(db, `users/${uid}/private/calendar`)).commit(); };
+
+  it('the owner turns it on and publishes to it; anyone with the link (signed out too) gets it; nobody lists them', async () => {
+    await assertSucceeds(start('alice', T1));
+    await assertSucceeds(setDoc(doc(as('alice'), `calendars/${T1}`), feed()));
+    await assertSucceeds(getDoc(doc(as(null), `calendars/${T1}`)));
+    await assertSucceeds(getDoc(doc(as('eve'), `calendars/${T1}`)));
+    await assertFails(getDocs(collection(as(null), 'calendars')));
+    await assertFails(getDocs(collection(as('alice'), 'calendars')));
+    await assertSucceeds(getDoc(doc(as('alice'), 'users/alice/private/calendar')));
+    await assertFails(getDoc(doc(as('bob'), 'users/alice/private/calendar')));
+  });
+  it('only the account whose token it is writes or deletes a feed', async () => {
+    await assertSucceeds(start('alice', T1));
+    await assertFails(setDoc(doc(as('bob'), `calendars/${T1}`), feed('bob', T1)));
+    await assertFails(setDoc(doc(as('bob'), `calendars/${T1}`), feed('alice', T1)));
+    await assertFails(deleteDoc(doc(as('bob'), `calendars/${T1}`)));
+    await assertFails(deleteDoc(doc(as(null), `calendars/${T1}`)));
+    await assertFails(setDoc(doc(as('bob'), `calendars/${T2}`), feed('bob', T2))); // bob names no token
+    await assertFails(setDoc(doc(as(null), `calendars/${T2}`), feed('bob', T2)));
+    // Bob may name alice's token as his own (he holds her link), but can't write or delete her feed with it.
+    await assertFails(start('bob', T1));
+    await assertSucceeds(setDoc(doc(as('bob'), 'users/bob/private/calendar'), { token: T1 }));
+    await assertFails(setDoc(doc(as('bob'), `calendars/${T1}`), feed('bob', T1)));
+    await assertFails(deleteDoc(doc(as('bob'), `calendars/${T1}`)));
+    // Her feed's owner can't be one made up for another account either.
+    await assertFails(setDoc(doc(as('alice'), `calendars/${T1}`), feed('bob', T1)));
+    await assertSucceeds(setDoc(doc(as('alice'), `calendars/${T1}`), feed('alice', T1)));
+  });
+  it('in shape only: these keys, v 1, events a string of 8000 at most, the server’s time, a token of 22-64 base64url', async () => {
+    await assertSucceeds(start('alice', T1));
+    const ref = doc(as('alice'), `calendars/${T1}`);
+    await assertFails(setDoc(ref, { ...feed(), weight: 180 }));
+    await assertFails(setDoc(ref, { ...feed(), v: 2 }));
+    await assertFails(setDoc(ref, { ...feed(), events: [] }));
+    await assertFails(setDoc(ref, { ...feed(), events: 'x'.repeat(8001) }));
+    await assertSucceeds(setDoc(ref, { ...feed(), events: 'x'.repeat(8000) }));
+    await assertFails(setDoc(ref, { ...feed(), at: Timestamp.fromMillis(1) }));
+    await assertFails(start('alice', 'short', T1));
+    await assertFails(start('alice', 'bad token with spaces 0123456789', T1));
+    await assertFails(setDoc(doc(as('alice'), 'users/alice/private/calendar'), { token: T1, extra: 1 }));
+  });
+  it('Reset: a new token only with the old feed gone in the same write; the old one is then gone for good', async () => {
+    await assertSucceeds(start('alice', T1));
+    await assertFails(setDoc(doc(as('alice'), 'users/alice/private/calendar'), { token: T2 }));
+    await assertFails(start('alice', T2));
+    await assertSucceeds(start('alice', T2, T1));
+    expect((await getDoc(doc(as(null), `calendars/${T1}`))).exists()).toBe(false);
+    expect((await getDoc(doc(as(null), `calendars/${T2}`))).exists()).toBe(true);
+    await assertFails(setDoc(doc(as('alice'), `calendars/${T1}`), feed('alice', T1)));
+    await assertSucceeds(setDoc(doc(as('alice'), `calendars/${T2}`), feed('alice', T2)));
+  });
+  it('off: the feed and its token go together; the token alone may not go while its feed stays', async () => {
+    await assertSucceeds(start('alice', T1));
+    await assertFails(deleteDoc(doc(as('alice'), 'users/alice/private/calendar')));
+    await assertSucceeds(stop('alice', T1));
+    expect((await getDoc(doc(as(null), `calendars/${T1}`))).exists()).toBe(false);
+    expect((await getDoc(doc(as('alice'), 'users/alice/private/calendar'))).exists()).toBe(false);
+  });
+  it('the other private documents are as they were', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'users/alice/private/tags'), { tags: {} }));
+    await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice/private/tags')));
+    await assertFails(setDoc(doc(as('alice'), 'users/alice/private/other'), { x: 1 }));
   });
 });

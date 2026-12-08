@@ -272,6 +272,25 @@ service cloud.firestore {
       allow delete: if me(uid) || owner();
     }
 
+    // ---- The calendar feed (opt-in, More › Notifications; domain/ics, cloud/calendar) ----
+    // One feed an account at most: users/{uid}/private/calendar names its token (below), and only that account writes the feed it
+    // names. The feed is titles and times only, under an unguessable token: whoever holds the link may get it (the Worker serves it
+    // as nobody, worker/src/cal.ts); nobody may list them. It carries no uid: `o`, its owner, is SHA-256 of "<uid>:<token>" (hex),
+    // which says nothing without both, and keeps anyone who names the same token from writing or deleting another's feed.
+    // Its token's document goes only once the feed has.
+    function calToken(t) { return t is string && t.matches('^[A-Za-z0-9_-]{22,64}$'); }
+    function calPath(uid) { return /databases/$(db)/documents/users/$(uid)/private/calendar; }
+    function calFeed(t) { return /databases/$(db)/documents/calendars/$(t); }
+    function calOwner(t) { return hashing.sha256(request.auth.uid + ':' + t).toHexString().lower(); }
+    match /calendars/{token} {
+      allow get: if true;
+      allow create, update: if signedIn() && calToken(token) && getAfter(calPath(request.auth.uid)).data.token == token
+        && request.resource.data.keys().hasOnly(['v', 'events', 'at', 'o']) && request.resource.data.v == 1
+        && request.resource.data.events is string && request.resource.data.events.size() <= 8000 && request.resource.data.at == request.time
+        && request.resource.data.o == calOwner(token) && (resource == null || resource.data.o == calOwner(token));
+      allow delete: if signedIn() && get(calPath(request.auth.uid)).data.token == token && resource.data.o == calOwner(token);
+    }
+
     // `bin`: the month's deleted sets, kept whole for 30 days to restore (domain/bin), at most 500 a month by the app.
     function monthOk(d) {
       return d.keys().hasOnly(['sets', 'body', 'deleted', 'updatedAt', 'prs', 'bin'])
@@ -320,13 +339,18 @@ service cloud.firestore {
       // Yours alone, never a friend's to read: the board's (gate, hidden, muted), cycle phase, friend tags, trained-together, and
       // each month's body days (body-YYYY-MM: weight, food, energy; domain/cloud KeptBody), which the month above no longer carries
       // for an up-to-date phone (an older build still writes them there until it updates, and the next sync moves them here).
+      // `calendar`: the calendar feed's token (calendars, above). A new token only with the old one's feed gone in the same write,
+      // and the token itself only once its feed has gone, so no feed is ever left that nobody may delete.
       match /private/{d} {
-        allow read, delete: if me(uid);
+        allow read: if me(uid);
+        allow delete: if me(uid) && (d != 'calendar' || !existsAfter(calFeed(resource.data.token)));
         allow create, update: if me(uid) && ((d in ['board', 'cycle', 'tags', 'together']
           && (d != 'board' || (request.resource.data.keys().hasOnly(['ok', 'at', 'hidden', 'muted'])
             && request.resource.data.get('hidden', []).size() <= 200 && request.resource.data.get('muted', []).size() <= 200)))
           || (d.matches('^body-(19|20)[0-9]{2}-(0[1-9]|1[0-2])$') && request.resource.data.keys().hasOnly(['body', 'updatedAt'])
-            && request.resource.data.body is list && request.resource.data.body.size() <= 100));
+            && request.resource.data.body is list && request.resource.data.body.size() <= 100)
+          || (d == 'calendar' && request.resource.data.keys().hasOnly(['token']) && calToken(request.resource.data.token)
+            && (resource == null || resource.data.token == request.resource.data.token || !existsAfter(calFeed(resource.data.token)))));
       }
       // Compare: what your phone publishes for friends to set side by side (domain/compare summarize), one small document of
       // per-range numbers and no sets. A friend gets it, one read; nobody lists it but you. Only you write it, in its shape, at

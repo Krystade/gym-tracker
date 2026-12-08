@@ -8,6 +8,7 @@ import { check, globalPush, recipients, Refused, type FriendPush } from './notif
 import { dayId, GLOBAL_PER_DAY } from '../../src/domain/limits';
 import { OWNERS } from '../../src/cloud/owner';
 import * as v from './validate';
+import { CAL_ROUTE, serveCal } from './cal';
 
 export { UserBox } from './userbox';
 import { NOTIFY_PER_DAY } from './userbox';
@@ -101,6 +102,14 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const origin = allowedOrigin(req.headers.get('origin'), env);
     if (req.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }), origin, true);
+    // The calendar feed (cal.ts): a calendar app's GET, with no sign-in and no Origin.
+    const cal = CAL_ROUTE.exec(new URL(req.url).pathname);
+    if (cal && (req.method === 'GET' || req.method === 'HEAD')) {
+      try { return await serveCal(cal[1], env, req.method === 'HEAD'); } catch (e) {
+        console.log(JSON.stringify({ route: 'cal', error: (e as Error)?.name ?? 'error' }));
+        return new Response('error', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      }
+    }
     let res: Response;
     try {
       res = await handle(req, env);

@@ -7,6 +7,8 @@ import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { clientsClaim } from 'workbox-core';
 import { onNotificationClick, onPush, type PushEventLike, type SwDeps } from './push/sw-push';
 import { read, record } from './push/store';
+import { dueFor } from './push/badge';
+import { localDate } from './domain/ids';
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -23,6 +25,7 @@ const deps = (): SwDeps => ({
   record,
   scope: self.registration.scope,
   tags: () => read('tags'),
+  due: async () => dueFor(await read('due'), localDate(new Date())),
 });
 self.addEventListener('push', (e) => onPush(e as unknown as PushEventLike, deps()));
 self.addEventListener('notificationclick', (e) => onNotificationClick(e, deps()));

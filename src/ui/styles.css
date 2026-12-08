@@ -259,6 +259,8 @@ button, .button {
 button:active:not(:disabled), .button:active:not([aria-disabled='true']) { transform: scale(0.97); filter: brightness(1.15); }
 @media (prefers-reduced-motion: reduce) { button:active:not(:disabled), .button:active { transform: none; } button, .button { transition: none; } }
 button:disabled, .button[aria-disabled='true'] { opacity: 0.45; }
+/* A link drawn as a button (Notifications' Add to Calendar): a button's look, no underline. */
+a.button { text-decoration: none; }
 .primary { background: var(--accent); color: var(--accent-ink); }
 /* Disabled primary would be a muddy mustard at .45 opacity; read as an inert control instead (--text-3 on --fill is 4.4:1). */
 .primary:disabled, .button.primary[aria-disabled='true'] { background: var(--fill); color: var(--text-3); opacity: 1; }

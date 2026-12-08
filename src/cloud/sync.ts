@@ -6,6 +6,7 @@ import type { Replaced, Taken } from '../domain/replaced';
 import { addDays } from '../domain/analytics';
 import { localDate } from '../domain/ids';
 import type { Cloud } from './firebase';
+import { stopFeed } from './calendar';
 import type { ProfileDb } from '../db/db';
 import type { BinEntry } from '../domain/bin';
 
@@ -189,7 +190,11 @@ async function syncMeta({ F, db }: Pick<Cloud, 'F' | 'db'>, uid: string, input: 
  * post and report counters and what moderation told you. (A 💪 you gave stays on its post, as a count with nobody's name to
  * read; a report you made stays for the owner's review.)
  */
-export async function deleteCloudData({ F, db }: Cloud, uid: string): Promise<void> {
+export async function deleteCloudData(c: Cloud, uid: string): Promise<void> {
+  const { F, db } = c;
+  // The calendar feed first, with its token in one write (the rules let the token go only once its feed has). Refused before
+  // its rules are deployed: there's no feed then.
+  await stopFeed(c, uid).catch((e: unknown) => { if ((e as { code?: string }).code !== 'permission-denied') throw e; });
   const index = ((await F.getDoc(F.doc(db, `users/${uid}/meta/index`))).data()?.months ?? {}) as Record<string, number>;
   const refs = Object.keys(index).map((m) => F.doc(db, `users/${uid}/months/${m}`));
   // Off your friends' lists too (the rules let you delete yourself from them), so nobody keeps a link to a gone account.

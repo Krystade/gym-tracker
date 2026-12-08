@@ -68,6 +68,7 @@ import { syncBadge, syncMuted } from '../push/client';
 import { ThreadSheet, type ThreadWith } from './ThreadSheet';
 import { parseInvite, type Invite } from '../domain/invite';
 import { useOpenRoute, usePushSync } from '../push/usePush';
+import { useGlance } from '../state/useGlance';
 import { tabOf } from '../push/routes';
 import { Icon, type IconName } from './icons';
 import type { AchAt } from './AchievementsSheet';
@@ -308,6 +309,8 @@ function PersonScreens({ person, people, gyms, nav }: { person: Person; people: 
   useEffect(() => onMinute(() => { if (moved.current()) recheck(); }), []);
   // Every screen reads targets fitted to your week; More imports and exports the stored profile as it is.
   const profile = useFittedProfile(rawProfile, programs.program, store.entries, day);
+  // The icon badge and the calendar feed, when turned on (More › Notifications).
+  useGlance({ entries: store.entries, body: body.days, program: programs.program, plans: programs.plans, profile: profile.profile, photos: photos.metas, gym: gyms.active, today: day, uid: uid ?? null });
   // Your body's achievements read the weigh-ins and photo dates, on these screens only (domain/achievements BodyCtx).
   const achBody = useMemo(() => ({ days: body.days, photos: photos.metas }), [body.days, photos.metas]);
   // Photos opened from Today's photo-day line: the backup nudge waits till the new photos are in (ui/PhotosScreen).

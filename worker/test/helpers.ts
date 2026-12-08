@@ -93,6 +93,7 @@ function typed(v: unknown): Record<string, unknown> {
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (v === null) return { nullValue: null };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
   if (Array.isArray(v)) return { arrayValue: { values: v.map(typed) } };
   return { mapValue: { fields: Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, typed(x)])) } };
 }
@@ -125,7 +126,8 @@ export class World {
   get(path: string, authorization: string | null): Response {
     const uid = authorization ? (decodeJwt(authorization.replace(/^Bearer /, '')).sub ?? '') : '';
     this.reads.push({ path, uid });
-    if (!path.startsWith('limits/') && (!uid || !this.may(path, uid))) return Response.json({ error: { code: 403 } }, { status: 403 });
+    // The app's day counter and a calendar feed (by its token) are anyone's to get, signed in or not.
+    if (!path.startsWith('limits/') && !path.startsWith('calendars/') && (!uid || !this.may(path, uid))) return Response.json({ error: { code: 403 } }, { status: 403 });
     const d = this.docs.get(path);
     if (!d) return Response.json({ error: { code: 404 } }, { status: 404 });
     return Response.json({ name: path, fields: typed(d.fields).mapValue && (typed(d.fields).mapValue as { fields: unknown }).fields, createTime: new Date(d.createTime).toISOString(), updateTime: new Date(d.createTime).toISOString() });
