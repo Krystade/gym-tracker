@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { INCOME } from '../domain/buddies/points';
 import type { SetsStore } from '../state/useSets';
 import type { CardioData, SetEntry } from '../domain/types';
@@ -152,7 +152,7 @@ export function CardioCard({ exercise, date, today: realToday = date, store, onO
         {pts > 0 && <span className="pts-pill" aria-label={`${pts} ${pts === 1 ? 'point' : 'points'} from ${exercise} today`}>+{pts} pts</span>}
         {complete && <button className="mini" aria-expanded="true" onClick={() => setOpened(false)}>Fold</button>}
       </header>
-      {last && <p className="muted card-last">Last ({fmtDay(last.date, realToday)}): <span className="nw">{last.sets.map((s) => fmtCardio(s.cardio!)).join(' · ')}</span></p>}
+      {last && <p className="muted card-last">Last ({fmtDay(last.date, realToday)}): {last.sets.map((s, i) => <Fragment key={s.id}>{i > 0 && ' · '}<span className="nw">{fmtCardio(s.cardio!)}</span></Fragment>)}</p>}
       <p className="target" aria-label="Target">{target.text}</p>
       <ol className="sets" aria-label={`Sessions for ${exercise}`}>
         {bouts.map((s, i) => (

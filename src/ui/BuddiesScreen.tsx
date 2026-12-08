@@ -128,7 +128,7 @@ export function BuddiesScreen({ buddies, entries, today, profile }: { buddies: B
               <button className={`bu-tile r${def.rarity}`} onClick={() => go({ at: 'card', id: def.id, from: 'home' })}
                 aria-label={`${nameOf(buddies, def.id)}, Lv ${statsFor(def.id).lv}${def.id === lead.id ? ', lead' : ''}`}>
                 <BuddySprite def={def} scale={3} box={BOX.wide} />
-                <b>{nameOf(buddies, def.id)}</b>
+                <b className="bu-nm">{nameOf(buddies, def.id)}</b>
                 <span>{def.id === lead.id ? 'Lead · ' : ''}Lv {statsFor(def.id).lv}</span>
               </button>
             </li>
@@ -294,7 +294,7 @@ function Collection({ buddies, onBack, onOpen }: { buddies: BuddiesStore; onBack
               {all.map((b) => { const k = buddies.ledger ? pulledCount(buddies.ledger, b.id) : 0; return (
                 <li key={b.id}>
                   {mine.has(b.id)
-                    ? <button className={`bu-tile r${r}${k > 1 ? ' counted' : ''}`} onClick={() => onOpen(b.id)} aria-label={nameOf(buddies, b.id)}><BuddySprite def={b} scale={3} box={BOX.tile} /><b>{nameOf(buddies, b.id)}</b><Count n={k} /></button>
+                    ? <button className={`bu-tile r${r}${k > 1 ? ' counted' : ''}`} onClick={() => onOpen(b.id)} aria-label={nameOf(buddies, b.id)}><BuddySprite def={b} scale={3} box={BOX.tile} /><b className="bu-nm">{nameOf(buddies, b.id)}</b><Count n={k} /></button>
                     : <div className={`bu-tile r${r} unmet`} role="img" aria-label={`Not met yet, ${RARITY[r as Rarity].toLowerCase()}`}><BuddySprite def={b} scale={3} box={BOX.tile} still shadow /><b aria-hidden="true">?</b></div>}
                 </li>
               ); })}

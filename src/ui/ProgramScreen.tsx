@@ -96,7 +96,7 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
   ) : (
     <section className="card">
       {gym ? (
-        <div className="today-head"><span>Gym: <b>{gym.name}</b></span><button className="mini" onClick={() => setGymsOpen(true)}>Change</button></div>
+        <div className="today-head gym-head"><span>Gym: <b className="pname">{gym.name}</b></span><button className="mini" onClick={() => setGymsOpen(true)}>Change</button></div>
       ) : (
         <button className="wide" onClick={() => setGymsOpen(true)}>Set up your gym</button>
       )}
