@@ -196,6 +196,11 @@ export interface Target {
   dial?: { e1rm: number; steps: 1 | 2 };
   /** An increase its session's sets didn't earn alone: a test there put the top of the range within reach at `at` (lb). */
   byTest?: { weight: number; reps: number; at: number };
+  /**
+   * Last time's heaviest weight fell under the range (`from` × `reps`), so the target is at `weight` instead (belowRange): the
+   * heaviest lighter weight he reached the range's bottom at, or, `by` 'strength', the weight his strength gives at it.
+   */
+  below?: { from: number; reps: number; by: 'sets' | 'strength' };
   /** 'hold' and 'ease': the pain behind it (item 08, painPlan). */
   pain?: PainGate;
   /** 'ease': how it's eased: load off, more help (an assisted bodyweight lift), or a rep off each set (bodyweight, no help known). */
@@ -214,7 +219,7 @@ export interface Target {
 export type Evidence = { ev: 'a'; cite: string } | { ev: 'b'; method: string } | { ev: 'c'; note: string };
 /** Which input a line is. */
 export type TargetInput = 'last' | 'seed' | 'test' | 'range' | 'goal' | 'progress' | 'hits' | 'rir' | 'step' | 'drop' | 'fit'
-  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away' | 'dial';
+  | 'pain' | 'light' | 'plan' | 'sets' | 'bodyweight' | 'new' | 'stack' | 'layoff' | 'away' | 'dial' | 'below';
 /** One input to a target: `what` it is (and the `date` it's from), its `value` here, and its evidence. */
 export interface TargetPart { key: TargetInput; what: string; value: string; evidence: Evidence; date?: string }
 
@@ -501,7 +506,7 @@ export function awayPoints(log: readonly SetEntry[]): AwayPoint[] {
   for (const sets of liftIndex(log).values()) {
     const exercise = sets[sets.length - 1].exercise;
     if (isCardio(exercise) || isHoldLift(exercise, log) || bodyShare(exercise) != null) continue;
-    const max = defaultSettings(exercise, false).repMax;
+    const { repMin: min, repMax: max } = defaultSettings(exercise, false);
     const sessions = sessionsFor(log, exercise).filter((x) => !lightSession(x.sets));
     for (let i = 0; i + 1 < sessions.length; i++) {
       const now = sessions[i], last = sessions[i + 1];
@@ -509,7 +514,7 @@ export function awayPoints(log: readonly SetEntry[]): AwayPoint[] {
       if (away < 1 || away >= LAYOFF_AVERAGE_DAYS) continue;
       const train = last.sets.filter(isTraining);
       if (!train.length) continue; // only tests (or nothing whole): not the rep rule
-      const top = Math.max(...train.map((x) => x.weight));
+      const top = workingTop(train, (x) => x.weight, min, max).top; // the guard, as the rule reads it
       // Pain held or eased it: not the rep rule. painGate reads the lift's last day and the 3 days before (SETTLE_DAYS), so with no
       // pain logged from the older of those on, it has nothing to gate (and the log before the day needn't be cut for it).
       const from = addDays(now.date, -SETTLE_DAYS) < last.date ? addDays(now.date, -SETTLE_DAYS) : last.date;
@@ -585,6 +590,40 @@ const stackPart = (w: number, topped: boolean, date: string): TargetPart => ({ k
 const unspotted = (x: SetEntry): SetEntry => (x.flags.includes('no_spot') && x.target?.weight != null && x.target.weight === x.weight
   && x.reps != null && x.reps < x.target.reps ? { ...x, reps: x.target.reps } : x);
 
+/**
+ * The working weight of a session's training sets (owner, 2026-12-07: a 30 × 4 he forgot to tag as a test, then 20 × 12 and
+ * 20 × 9, made a leg raise's target 4 · 4 · 4 · 4 @ 30 under his 8–14). Its heaviest weight, unless every set there fell below
+ * `repMin` and a lighter weight reached it: then the heaviest weight that did (`inRange`: with a set inside the range, not only
+ * past its top). The heavier set stays strength evidence (its e1RM, records); it just doesn't set the weight trained at. Null
+ * `below`: the heaviest weight, as before.
+ */
+export function workingTop(sets: readonly SetEntry[], load: (x: SetEntry) => number, repMin: number, repMax: number):
+  { top: number; below: { from: number; reps: number; inRange: boolean } | null } {
+  const train = sets.filter(isTraining);
+  const top = Math.max(...train.map(load));
+  const best = Math.max(...train.filter((x) => load(x) === top).map((x) => x.reps as number));
+  const ok = best < repMin ? train.filter((x) => load(x) < top && (x.reps as number) >= repMin) : [];
+  if (!ok.length) return { top, below: null };
+  const to = Math.max(...ok.map(load));
+  return { top: to, below: { from: top, reps: best, inRange: ok.some((x) => load(x) === to && (x.reps as number) <= repMax) } };
+}
+/**
+ * Every set under `repMin`, at more than one weight (a loaded lift): the weight the session's strength gives at `repMin`, on the
+ * lift's loadable weights. The strength: each weight's best set as e1RM (Epley, reps in reserve counted), the lowest of them (the
+ * heavier sets' few reps read high at more reps). One weight only is how a step up lands, so double progression keeps it.
+ */
+function strengthBelow(sets: readonly SetEntry[], repMin: number, snap: (w: number) => number): { weight: number; e1rm: number } | null {
+  const train = sets.filter(isTraining);
+  const ws = [...new Set(train.map((x) => x.weight))];
+  if (ws.length < 2 || train.some((x) => (x.reps as number) >= repMin) || ws.some((w) => !(w > 0))) return null;
+  const e = Math.min(...ws.map((w) => Math.max(0, ...train.filter((x) => x.weight === w).map((x) => e1rm({ ...x, reps: (x.reps as number) + (x.rir ?? 0) }) ?? 0))));
+  const w = e > 0 ? snap(estimateWeightForReps(e, repMin)) : 0;
+  return w > 0 ? { weight: w, e1rm: e } : null;
+}
+const belowPart = (from: number, reps: string, range: string, value: string, date: string): TargetPart => ({ key: 'below',
+  what: `${lb(from)} × ${reps} was below your ${range}`, date, value,
+  evidence: { ev: 'c', note: 'a fixed rule: a set under the range counts as strength (e1RM, records), not as the weight to train at' } });
+
 function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings, date: string, planned: number | null | undefined, rules: TargetRules, gym?: string): Target | null {
   const hold = isHoldLift(exercise, entries);
   // A hold reads only its timed sets: a set logged as reps before the lift became timed is no number of seconds (round 32).
@@ -638,14 +677,28 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
       rangePart(st, exercise, hold));
     return { kind: 'repeat', weight: w, reps: st.repMin, last: last.sets, text: `Repeat ${lb(w)} and log every rep`, parts };
   }
-  const top = Math.max(...working.map(load));
-  // Full stack holds a loaded lift's weight (an assisted lift's "less help" is not more on the stack it maxed: it still steps).
-  const stacked = stack != null && top > 0;
+  const heaviest = Math.max(...working.map(load));
   // Items 01–03 for loaded rep lifts: the learned step and drop, and the range fitted to them.
-  const learned = !unit && top > 0 ? learnedFor(entries, exercise, date) : { ladder: null, drop: null };
-  const fit = learned.drop ? fitRange(exercise, st, Math.max(0, learned.drop.mean)) : null;
-  const range = fit && fit.how !== 'fits' && fit.how !== 'too-big' ? fit : null;
-  const repMin = range?.repMin ?? st.repMin, repMax = range?.repMax ?? st.repMax;
+  const none = { ladder: null, drop: null };
+  let learned: { ladder: Ladder | null; drop: Drop | null } = !unit && heaviest > 0 ? learnedFor(entries, exercise, date) : none;
+  const rangeOf = (l: { drop: Drop | null }) => {
+    const fit = l.drop ? fitRange(exercise, st, Math.max(0, l.drop.mean)) : null;
+    return fit && fit.how !== 'fits' && fit.how !== 'too-big' ? fit : null;
+  };
+  let range = rangeOf(learned);
+  let repMin = range?.repMin ?? st.repMin, repMax = range?.repMax ?? st.repMax;
+  // The guard (workingTop): a heaviest weight under the range, with a lighter one that reached it, isn't the weight to train at.
+  const guard = workingTop(working, load, repMin, repMax);
+  const top = guard.top, below = guard.below;
+  if (below && !(top > 0) && heaviest > 0) { learned = none; range = null; repMin = st.repMin; repMax = st.repMax; } // down to bodyweight or help
+  /** A session's working weight, read the same way (the session before, for "topped two sessions running"). */
+  const topOf = (sets: SetEntry[]) => workingTop(sets, load, repMin, repMax).top;
+  // Full stack holds a loaded lift's weight (an assisted lift's "less help" is not more on the stack it maxed: it still steps), unless
+  // the guard took the target below the stack's top.
+  const stacked = stack != null && top > 0 && !(below && top < stack);
+  const rangeText = `${repMin}–${repMax}${unit ? ' s' : ''}`;
+  const belowTag = below ? { below: { from: below.from, reps: below.reps, by: 'sets' as const } } : {};
+  if (below) parts.push(belowPart(below.from, `${below.reps}${unit ? ' s' : ''}`, rangeText, `so ${lb(top)}: the heaviest weight you did ${below.inRange ? 'in range' : `${repMin}${unit ? ' s' : ''} or more at`}`, last.date));
   /**
    * A session's sets at the top weight (the best N, kept in the order done, when the plan has N and it had more), their total and
    * least reps, its best test as e1RM evidence (reps in reserve counted: the reps it puts within reach at the working weight), and
@@ -671,7 +724,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   // The session before it, when it was at the same top weight: the range must be topped there too (owner, 2026-10-28: on his log
   // one topped session went up and held 12 times in 37).
   const priors = before.slice(Math.max(0, at) + 1).filter((x) => x.sets.some(isTraining)).slice(0, Math.max(0, rules.toppedSessions - 1))
-    .map((x) => (Math.max(...x.sets.filter(isTraining).map(load)) === top ? read(x.sets) : null));
+    .map((x) => (topOf(x.sets) === top ? read(x.sets) : null));
   const prev = priors[0] ?? null;
   const toppedBefore = priors.length === Math.max(0, rules.toppedSessions - 1) && priors.every((x) => !!x && (x.bySets || x.byTest));
   if (bestTest && testReps != null) parts.push({ key: 'test', what: 'Your test set', date: last.date,
@@ -715,7 +768,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     parts.push(painPart(gate, kind === 'hold' ? `hold ${lb(w)} and last time’s reps` : easeBy === 'reps' ? 'one rep fewer a set' : easeBy === 'help' ? 'a step more help' : 'one step lighter'));
     if (down != null) parts.push(stepPart(easeBy === 'help' ? 'More help' : 'Down', `${lb(top)} → ${lb(w)}`, typed, stepLadder));
     planLine(reps.length);
-    return { kind, weight: w, reps: Math.min(...aimed), perSet: aimed, last: last.sets, why, pain: gate, ...(kind === 'ease' && { easeBy }), text: `${lb(w)} × ${aimed.join(' · ')}${unit ? ' s' : ''}`, parts };
+    return { kind, weight: w, reps: Math.min(...aimed), perSet: aimed, last: last.sets, ...belowTag, why, pain: gate, ...(kind === 'ease' && { easeBy }), text: `${lb(w)} × ${aimed.join(' · ')}${unit ? ' s' : ''}`, parts };
   }
   // Up once the range is topped two sessions running (owner, 2026-10-28), each by its sets or a test there (a test counts toward
   // progression: owner, 2026-10-19). Topped once: the same weight again, to top it twice.
@@ -742,6 +795,22 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     value: `${total}${u} over ${atTop.length} × ${repMax}${unit ? ' s' : ''}${topped ? (prev ? `, and ${prev.total}${u} the time before` : '')
       : toppedNow ? `: top it once more to go up${rules.oneToppedRir != null ? `, or once at ${rules.oneToppedRir}+ in reserve` : ''}`
       : `: up at ${need}${minReps < repMin ? `, every set ${repMin}+` : ''}, two sessions running${rules.oneToppedRir != null ? ` (once, at ${rules.oneToppedRir}+ in reserve)` : ''}`}` });
+  // Every set under the range, at more than one weight, none of them reaching its bottom (strengthBelow): the weight his strength
+  // from those sets gives at the bottom, on the lift's loadable weights, each set aimed there.
+  const typedStep = st.increment !== DEFAULT_INCREMENT;
+  const snapLadder = !typedStep ? learned.ladder : null;
+  const weak = !below && !unit && !body && top > 0 && !stacked
+    ? strengthBelow(working, repMin, (x) => (snapLadder ? floorRung(snapLadder, x) : Math.floor(x / st.increment + 1e-9) * st.increment)) : null;
+  if (weak) {
+    const n = planned != null && planned > 0 ? planned : working.length;
+    const perSet = Array<number>(n).fill(repMin);
+    const best = Math.max(...atTop.map((x) => x.reps as number));
+    parts.push(belowPart(top, `${best}`, rangeText, `and nothing reached ${repMin}: so ${lb(weak.weight)}, where your strength from those sets (e1RM about ${Math.round(weak.e1rm)} lb) puts ${repMin} reps`, last.date),
+      ...rangeLines(), stepPart('Down to a weight that loads', `${lb(top)} → ${lb(weak.weight)}`, typedStep, snapLadder));
+    if (planned != null && planned > 0) parts.push(planPart(`${planned} sets`));
+    return { kind: 'reps', weight: weak.weight, reps: repMin, perSet, last: last.sets, below: { from: top, reps: best, by: 'strength' },
+      why: `Every set under ${rangeText}: ${lb(weak.weight)} from your strength`, text: `${lb(weak.weight)} × ${perSet.join(' · ')}`, parts };
+  }
   // Item 14: an assisted bodyweight lift whose range is topped takes a step less help: the rung below on its assisted machine's
   // stack (learned, item 01; a typed increment wins), up to bodyweight.
   if (body && top < 0 && topped) {
@@ -751,7 +820,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     const step = Math.round((w - top) * 100) / 100;
     parts.push(progress(toppedWhat), ...rangeLines(), stepPart('Less help', `${lb(top)} → ${lb(w)}`, typed, help));
     planLine();
-    return { kind: 'increase', weight: w, reps: repMin, last: last.sets, done: { total, sets: atTop.length }, step, text: `Go up: ${lb(w)} × ${repMin}+`, parts };
+    return { kind: 'increase', weight: w, reps: repMin, last: last.sets, ...belowTag, done: { total, sets: atTop.length }, step, text: `Go up: ${lb(w)} × ${repMin}+`, parts };
   }
   if (top > 0 && topped && !stacked) {
     // The next loadable weight (item 01): a typed increment wins, else the learned ladder's next rung, else +increment.
@@ -761,9 +830,10 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     // Dial-in (owner, round 69): the strength estimate from every recent set picks one step or two, and the reps there.
     const nSets = planned != null && planned > 0 ? planned : atTop.length;
     const dial = rules.dialIn && !unit && !body ? dialIn(entries, exercise, date, [one, up1(one)], nSets, repMin, repMax) : null;
-    const w = dial?.weight ?? one;
+    // Under a Full stack the guard came down from, never past the stack's top.
+    const w = Math.min(dial?.weight ?? one, stack != null && stack > top ? stack : Infinity);
     const step = Math.round((w - top) * 100) / 100;
-    const base = { kind: 'increase' as const, weight: w, last: last.sets, done: { total, sets: atTop.length }, step, ...(range && { range }), ...testUp,
+    const base = { kind: 'increase' as const, weight: w, last: last.sets, ...belowTag, done: { total, sets: atTop.length }, step, ...(range && { range }), ...testUp,
       ...(onceUp && { toppedOnce: onceUp }) };
     parts.push(progress(toppedWhat), ...rangeLines(), stepPart(dial?.steps === 2 ? 'Up two steps' : 'Up', `${lb(top)} → ${lb(w)}`, typed, typed ? null : learned.ladder));
     if (dial) {
@@ -795,7 +865,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   if (unit && top === 0 && topped) {
     parts.push(progress(toppedWhat), rangePart(st, exercise, hold));
     planLine();
-    return { kind: 'maxed', weight: 0, reps: st.repMax, last: last.sets, text: `BW × ${st.repMax}s held: add weight or try a harder variation`, parts };
+    return { kind: 'maxed', weight: 0, reps: st.repMax, last: last.sets, ...belowTag, text: `BW × ${st.repMax}s held: add weight or try a harder variation`, parts };
   }
   // Bodyweight reps have no weight to add, so their target is not capped by the range. Holds step in 5 s, like the stepper,
   // and have no RIR.
@@ -820,7 +890,8 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   // Item 14: at bodyweight with the range topped there's no weight to go up to here (without his body weight the app can't say how
   // much to add), so the reps keep climbing, and the card says the range is done (display only).
   const atBw = body && top === 0 && topped ? ' · range topped at bodyweight: add weight or a harder variation' : '';
-  const why = (range ? `${rule} · ${range.how === 'top' ? `to ${range.repMax} before going up` : `${range.repMin}+ is fine after going up`}` : rule) + once + atBw;
+  const under = below ? ` · ${lb(below.from)} × ${below.reps}${unit ? ' s' : ''} was under the range: from ${lb(top)}` : '';
+  const why = (range ? `${rule} · ${range.how === 'top' ? `to ${range.repMax} before going up` : `${range.repMin}+ is fine after going up`}` : rule) + under + once + atBw;
   // The range read for "topped" (and, loaded, each set's cap). Bodyweight reps aren't capped, so the range moves no number there:
   // its own line says what it does.
   if (!uncapped) parts.push(progress(toppedWhat), ...rangeLines());
@@ -829,5 +900,5 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   if (capless) parts.push({ key: 'bodyweight', what: 'Bodyweight reps', value: topped ? `past ${repMax}: add weight or a harder variation` : 'not capped by the range',
     evidence: { ev: 'c', note: 'no weight to add here without your body weight' } });
   planLine(aimed.length);
-  return { kind: 'reps', weight: top, reps: Math.min(...perSet), last: last.sets, perSet, why, ...(range && { range, drop: learned.drop! }), text: `${lb(top)} × ${perSet.join(' · ')}${unit ? ' s' : ''}`, parts };
+  return { kind: 'reps', weight: top, reps: Math.min(...perSet), last: last.sets, ...belowTag, perSet, why, ...(range && { range, drop: learned.drop! }), text: `${lb(top)} × ${perSet.join(' · ')}${unit ? ' s' : ''}`, parts };
 }
