@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#090a0c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- No Apple status-bar-style tag on purpose. The translucent style draws the page under the status bar,
+         and iOS 26 frosts the top ~92px of it in the Home Screen app (github.com/rexdotsh/ios-pwa-top-blur).
+         Without it the page starts below an opaque status bar painted with theme-color (= --bg), and
+         env(safe-area-inset-top) is 0 in portrait. Re-add the Home Screen icon to pick up a change here. -->
     <meta name="apple-mobile-web-app-title" content="Gym" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon-180x180.png" />
