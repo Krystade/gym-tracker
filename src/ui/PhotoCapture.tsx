@@ -8,7 +8,7 @@ import { getPref, setPref } from '../state/prefs';
 import { photoFraming, setPhotoFraming } from '../state/photoDay';
 import { useDb } from '../state/profileDb';
 import type { PhotosStore } from '../state/usePhotos';
-import { playSound, sleepSound, wakeSound, type Sound } from './captureSound';
+import { playSound, sleepSound, SOUND_PREF, wakeSound, type Sound } from './captureSound';
 import { Icon } from './icons';
 import { encode } from './photoImage';
 import { HINTS, OUTLINES, VIEWBOX } from './poseOutlines';
@@ -46,7 +46,6 @@ function paceOf(): Pace {
 /** The ghost's strength and sounds on or off: this phone's last choices, like the pace. */
 const GHOST_PREF: [string, string] = ['device', 'capture:ghost'];
 const ghostOf = (): GhostStrength => GHOST_STRENGTHS.find((s) => s === getPref<number>(...GHOST_PREF)) ?? GHOST_DEFAULT;
-const SOUND_PREF: [string, string] = ['device', 'capture:sound'];
 
 /** Auto's countdown for the pose on screen: a ring emptying over the delay, the whole seconds left in it. Silent. */
 function Countdown({ left, of }: { left: number; of: number }) {

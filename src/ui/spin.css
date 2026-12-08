@@ -1,0 +1,68 @@
+/* ---- The daily spin on Today (ui/DailySpin, owner 2026-12-07): B's wheel in A's card, then a slim row ---- */
+.spin-card {
+  --tix: #8f84f0; --tix-ink: #17123f; --chest: var(--ok); --chest-ink: #062312;
+  display: grid; gap: 10px; padding: 14px 16px 16px;
+}
+.spin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.spin-head h2 { margin: 0; font-size: var(--fs-body); line-height: 22px; font-weight: 700; }
+.spin-head .spin-sub { display: block; margin: 2px 0 0; line-height: 18px; }
+button.spin-odds-btn { flex: none; gap: 0; min-height: 44px; margin: -8px -8px -8px 0; padding: 0 4px 0 12px; background: none; color: var(--accent-text); font-size: var(--fs-sub); font-weight: 600; }
+
+/* The wheel: 8 equal slices turning under a white pointer, the hub and its ring still. */
+.spin-stage { justify-self: center; width: min(100%, 260px); -webkit-tap-highlight-color: transparent; }
+.spin-stage.ready { cursor: pointer; }
+.spin-wheel { display: block; width: 100%; height: auto; overflow: visible; font-family: inherit; }
+.spin-wheel text { font-family: inherit; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.spin-rim { fill: var(--bg); }
+.spin-slice > path { fill: var(--fill); stroke: var(--bg); stroke-width: 2.4; stroke-linejoin: round; }
+.spin-slice text { fill: var(--text); }
+.spin-slice.alt > path { fill: var(--fill-2); }
+.spin-slice.top > path { fill: var(--accent); }
+.spin-slice.top text { fill: var(--accent-ink); }
+.spin-slice.buddy > path { fill: var(--tix); }
+.spin-slice.acc > path { fill: var(--chest); }
+/* The tickets' vessels: the egg's spots and the chest's gem in a deeper shade of their slice. */
+.spin-slice.buddy { --cap: #4b3fb8; --cap-d: #2e2775; }
+.spin-slice.acc { --cap: #1f9a52; --cap-d: #0e5a2e; }
+/* Landed: the slice drawn outlined in white (no slice is dimmed: a dimmed colour reads as mud). */
+.spin-hl { fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
+@media (prefers-reduced-motion: no-preference) { .spin-hl { animation: spin-hl 900ms var(--out) both; } }
+@keyframes spin-hl { 0% { stroke-opacity: 0; } 35% { stroke-opacity: 1; } 60% { stroke-opacity: 0.55; } 100% { stroke-opacity: 1; } }
+.spin-hub { fill: var(--surface-2); stroke: var(--accent); stroke-width: 3; }
+.spin-hub-text { fill: var(--accent-text); font-size: 13px; letter-spacing: 0.02em; }
+.spin-pointer { fill: var(--text); stroke: var(--bg); stroke-width: 2.5; stroke-linejoin: round; paint-order: stroke; }
+
+/* Under the wheel: what it paid, big, and when the next one is. */
+.spin-foot { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.spin-foot:empty { display: none; }
+.spin-won { font-size: 34px; line-height: 40px; font-weight: 800; letter-spacing: -0.01em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.spin-won.buddy { color: #b3abff; }
+.spin-won.acc { color: var(--ok); }
+.spin-foot .small { line-height: 18px; }
+button.spin-go { min-height: 50px; margin: 2px 0 0; border-radius: var(--r-pill); font-size: var(--fs-body); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) {
+  .spin-won { animation: spin-pop 420ms var(--out) both; }
+}
+@keyframes spin-pop { 0% { opacity: 0; transform: scale(0.6); } 70% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: none; } }
+
+/* Spun: one slim row for the rest of the day. */
+/* One line, an iOS row's 44 px: under it the plan's first lift and target still clear the tab bar (IA A1, e2e/today-order). */
+.card.spin-slim { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 12px; min-height: 44px; box-sizing: border-box; }
+.spin-mini { flex: none; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--bg);
+  background: conic-gradient(from -22.5deg, var(--fill) 0 12.5%, var(--fill-2) 0 25%, #8f84f0 0 37.5%, var(--fill-2) 0 50%, var(--fill) 0 62.5%, var(--accent) 0 75%, var(--fill) 0 87.5%, var(--ok) 0); }
+.spin-slim-label { flex: 1; min-width: 0; font-size: var(--fs-sub); line-height: 20px; color: var(--text); }
+.spin-slim-won { flex: none; font-size: var(--fs-sub); line-height: 20px; font-weight: 700; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.spin-slim-won.buddy { color: #b3abff; }
+.spin-slim-won.acc { color: var(--ok); }
+
+/* The Odds sheet: each prize, its swatch, its chance. */
+.spin-odds { list-style: none; margin: 0 0 12px; padding: 0; border-radius: var(--r-group); background: var(--surface); }
+.spin-odds li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; }
+.spin-odds li + li { box-shadow: inset 0 1px var(--hairline); }
+.spin-swatch { width: 22px; height: 22px; border-radius: 6px; background: var(--fill-2); }
+.spin-swatch.top { background: var(--accent); }
+.spin-swatch.buddy { background: #8f84f0; }
+.spin-swatch.acc { background: var(--ok); }
+.spin-odds-what { display: grid; min-width: 0; }
+.spin-odds-what b { font-weight: 600; }
+.spin-odds-p { font-variant-numeric: tabular-nums; font-weight: 600; }

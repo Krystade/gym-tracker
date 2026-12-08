@@ -44,7 +44,7 @@ export function beats(r: Rarity, quick = false): { drop: number; charge: number;
  *  colour; an accessory in a treasure chest, the gem on its lock in the light's colour. 16 × 16 pixels, written top-down and
  *  sat on the floor; the part that comes off (the egg's top, along a zigzag crack; the chest's lid) drawn apart from the rest
  *  so it moves on its own. o outline, w white, h highlight, g grey, y/Y gold, b/B wood, a the light's colour (A darker). */
-type Vessel = 'egg' | 'chest';
+export type Vessel = 'egg' | 'chest';
 const VESSEL: Record<Vessel, { grid: readonly string[]; top: (r: number, c: number) => boolean }> = {
   egg: {
     grid: ['', '......oooo......', '.....owwwwo.....', '....owwwwwwo....', '...owhwwaawwo...', '..ohwwwaawwwwo..', '..owwwwwwwwwwo..', '.owwaawwwwwwwwo.', '.owaaaawwwwaawo.', '.owwaawwwwaaaao.', '.owwwwwwwwwaawo.', '.owwwwaawwwwwgo.', '..owwaaaawwwgo..', '..oggwaawwwggo..', '...ooggggggoo...', '.....oooooo.....'],
@@ -56,9 +56,9 @@ const VESSEL: Record<Vessel, { grid: readonly string[]; top: (r: number, c: numb
   },
 };
 /** A pixel's class: the lower-case letter, a capital its darker shade ("px-B" would be the same rule as "px-b" to a reader). */
-const pxClass = (k: string) => (k === k.toLowerCase() ? `px-${k}` : `px-${k.toLowerCase()} dk`);
+export const pxClass = (k: string) => (k === k.toLowerCase() ? `px-${k}` : `px-${k.toLowerCase()} dk`);
 /** Each vessel's two parts (what comes off, then the rest) as runs (x, y, width, kind), worked out once. */
-const PARTS = Object.fromEntries((Object.keys(VESSEL) as Vessel[]).map((id) => {
+export const PARTS = Object.fromEntries((Object.keys(VESSEL) as Vessel[]).map((id) => {
   const { grid, top } = VESSEL[id], pad = 16 - grid.length, parts: [number, number, number, string][][] = [[], []];
   grid.forEach((row, r) => [...row].forEach((k, x) => {
     if (k === '.') return;

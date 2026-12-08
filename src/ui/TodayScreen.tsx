@@ -43,6 +43,8 @@ import { Icon } from './icons';
 import { BOX, BuddySprite, drawnSize, heldDrop, heldRise } from './buddies/BuddySprite';
 import type { BuddyDef } from '../domain/buddies/roster';
 import type { Ledger } from '../domain/buddies/gacha';
+import type { Spin, Spins, SpinTotals } from '../domain/buddies/spin';
+import { DailySpin } from './DailySpin';
 import { hurts, type SetEntry } from '../domain/types';
 import { paces, setWork, setWorks, switchFor, type RestPart } from '../domain/timing';
 import { lastSupersets, restsOf, supersets, switchesOf, timedWorking, type Superset } from '../domain/superset';
@@ -87,7 +89,7 @@ function useSameRefs<T>(xs: readonly T[]): readonly T[] {
   return last.current;
 }
 
-export function TodayScreen({ me, who, store, settings, programs, body, gyms, profile, date, today, carried, news, recap, onSplit, onDay, onOpen, onOpenProgram, onOpenGym, onOpenNews, onOpenDay, lead, onOpenBuddies, buddies, photos, onOpenPhotos }: {
+export function TodayScreen({ me, who, store, settings, programs, body, gyms, profile, date, today, carried, news, recap, onSplit, onDay, onOpen, onOpenProgram, onOpenGym, onOpenNews, onOpenDay, lead, onOpenBuddies, buddies, spin, photos, onOpenPhotos }: {
   /** Whose sets these are, named only when several people share the phone. */
   who?: string;
   /** The signed-in account, for your tag for whoever the news is from. */ me?: string | null;
@@ -96,7 +98,9 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   /** The lead buddy (Gym Buddies §16.4), beside the day; a tap opens Buddies. None before the first is picked. */
   lead?: { def: BuddyDef; name: string; /** What it holds, drawn as its card draws it. */ held?: string } | null; onOpenBuddies?: () => void;
   /** Gym Buddies' start and spends (state/useBuddies), for what the workout paid on its summary; none until read. */
-  buddies?: { start: string; ledger: Ledger | null } | null;
+  buddies?: { start: string; ledger: Ledger | null; /** What the daily spins paid. */ spun?: SpinTotals } | null;
+  /** The daily spin (ui/DailySpin): the kept spins (none until read), whose draw it is (none until known), and keeping one. */
+  spin?: { spins: Spins | null; key: string | null | undefined; onSpin: (s: Spin) => Promise<boolean> };
   /** Progress photos' dates, for the photo-day line (domain/photos photoDayDue); a tap opens Photos. */
   photos?: readonly PhotoMeta[]; onOpenPhotos?: () => void;
   /** A friend's newest unread ping or message: one line, and a tap opens their thread to reply. */
@@ -539,6 +543,9 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       {date === today && <MorningCheck store={store} today={today} />}
       {/* A past day: its weigh-in, energy and cycle phase here (today's are in the tile). */}
       {date !== today && <><WeighIn body={body} date={date} /><Energy body={body} date={date} /><CycleRow date={date} /></>}
+      {/* The daily spin (owner 2026-12-07, mock A's place): above the plan and the lift cards, the wheel until it's spun, then one
+          slim row for the rest of the day. */}
+      {date === today && spin && <DailySpin entries={store.entries} profile={profile} today={today} spins={spin.spins} seedKey={spin.key} onSpin={spin.onSpin} />}
       {/* IA A1 (owner, 2026-10-21): the plan straight under Ready and the ping, so its first lift and target are on the first screen;
           the summary takes its place once every planned set is done. The other cards come after it. */}
       {summary && (

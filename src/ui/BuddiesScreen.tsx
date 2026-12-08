@@ -42,11 +42,11 @@ export function BuddiesScreen({ buddies, entries, today, profile }: { buddies: B
   const [show, setShow] = useState<Show | null>(null);
   const [pending, setPending] = useState<readonly Spend[]>([]);
   const go = (v: View) => { setView(v); setSheet(null); window.scrollTo(0, 0); };
-  const { kept, ledger, owned, lead } = buddies;
+  const { kept, ledger, owned, lead, spun } = buddies;
   const ach = useAchievements(entries, today);
   const start = kept?.start;
   const training = useMemo(() => (start ? trainingOf(entries, { start, today, profile }) : null), [entries, start, today, profile]);
-  const wallet = useMemo(() => (training && ledger ? walletOf(earned(training, ach), ledger) : null), [training, ach, ledger]);
+  const wallet = useMemo(() => (training && ledger ? walletOf(earned(training, ach), ledger, spun ?? undefined) : null), [training, ach, ledger, spun]);
   if (!kept || !training || !wallet) return <><h1>Buddies</h1><p className="muted">Loading…</p></>;
   if (!owned.length || !lead) return <FirstPick buddies={buddies} />;
   const names = (id: string) => nameOf(buddies, id);
@@ -56,7 +56,7 @@ export function BuddiesScreen({ buddies, entries, today, profile }: { buddies: B
   const busy = !saved(pending);
   const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   const pullOne = (b: Banner) => {
-    const how = payWith(wallet);
+    const how = payWith(wallet, b);
     if (busy || !canSpend(wallet, ledger!, { kind: how, banner: b, got: null })) return;
     const s = pull(ledger!, b, how, seed(), Date.now(), today);
     setShow({ spends: [s], before: ledger!, banner: b }); setPending([s]);
@@ -141,7 +141,7 @@ export function BuddiesScreen({ buddies, entries, today, profile }: { buddies: B
       </button>
       <section className="card bu-how" aria-label="How buddies grow">
         <p className="small"><b>How they grow.</b> Every buddy gets all the training you log after it joins: Power from PRs and steps up, Size from sets, Grit from sessions and goal weeks, Stamina from cardio. Its trait grows faster.</p>
-        <p className="small"><b>Points:</b> 1 a set, 5 a session, 20 a goal week, 1 per 3 cardio minutes, and achievements. <b>Tickets</b>, each a free pull: 1 a goal week, 1 every 5 sessions, and gold and platinum achievements. A pull can land one you have: half its price comes back.</p>
+        <p className="small"><b>Points:</b> 1 a set, 5 a session, 20 a goal week, 1 per 3 cardio minutes, achievements, and Today’s daily spin. <b>Tickets</b>, each a free pull: 1 a goal week, 1 every 5 sessions, and gold and platinum achievements; a ticket from the daily spin is for its own banner. A pull can land one you have: half its price comes back.</p>
         <p className="small"><b>Accessories</b> are shared: any buddy can wear any you own. Tap a slot on a card to change it.</p>
       </section>
       {sheets}

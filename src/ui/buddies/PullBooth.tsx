@@ -1,4 +1,4 @@
-import { canSpend, multiBill, MULTI, payWith, pityIn, PULL, type Ledger, type MultiBill, type Wallet } from '../../domain/buddies/gacha';
+import { allTickets, canSpend, multiBill, MULTI, payWith, pityIn, PULL, type Ledger, type MultiBill, type Wallet } from '../../domain/buddies/gacha';
 import type { Banner } from '../../domain/buddies/roster';
 import { Icon } from '../icons';
 
@@ -16,7 +16,7 @@ export function billText(b: Pick<MultiBill, 'tickets' | 'points'>): string {
 }
 /** The one pull's label and what it costs, from the wallet as it is. */
 export function onePull(w: Wallet, l: Ledger, b: Banner): { label: string; sub: string; ok: boolean } {
-  const how = payWith(w), ok = canSpend(w, l, { kind: how, banner: b, got: null });
+  const how = payWith(w, b), ok = canSpend(w, l, { kind: how, banner: b, got: null });
   return how === 'ticket' ? { label: 'Pull with ticket', sub: '1 ticket', ok } : { label: 'Pull', sub: ok ? `${PULL[b]} pts` : `needs ${PULL[b]} pts`, ok };
 }
 /** The ten pulls' label and bill. */
@@ -25,13 +25,19 @@ export function tenPulls(w: Wallet, b: Banner): { label: string; sub: string; ok
   return { label: `${MULTI} pulls`, sub: bill.ok ? billText(bill) : `${n(bill.short)} more pts needed`, ok: bill.ok, bill };
 }
 
-export function TicketStub({ tickets }: { tickets: number }) {
+/** "1 for Buddies only": the daily spin's tickets, each good on its own banner. */
+function onlyText(w: Wallet): string {
+  const xs = (['buddy', 'acc'] as const).filter((b) => w.only?.[b]).map((b) => `${n(w.only![b])} for ${BANNER[b]} only`);
+  return xs.length ? `Free pulls: ${xs.join(', ')}.` : '';
+}
+export function TicketStub({ wallet }: { wallet: Wallet }) {
+  const tickets = allTickets(wallet);
   return (
     <div className={`bu-tix${tickets ? '' : ' none'}`} aria-label={tickets ? `${n(tickets)} ${tickets === 1 ? 'ticket' : 'tickets'}` : 'No tickets yet'} role="group">
       <b className="bu-tix-n" aria-hidden="true">{n(tickets)}</b>
       <span className="bu-tix-text">
         <b>{tickets === 1 ? 'Ticket' : 'Tickets'}</b>
-        <span>{tickets ? 'Each one is a free pull, on either banner.' : 'Goal weeks and every 5 sessions earn them.'}</span>
+        <span>{tickets ? onlyText(wallet) || 'Each one is a free pull, on either banner.' : 'Goal weeks and every 5 sessions earn them.'}</span>
       </span>
     </div>
   );
@@ -43,7 +49,7 @@ export function PullBooth({ wallet, ledger, busy, onPull, onTen, onOdds, onChoos
 }) {
   return (
     <section className="bu-get" aria-label="Get more">
-      <TicketStub tickets={wallet.tickets} />
+      <TicketStub wallet={wallet} />
       {(['buddy', 'acc'] as const).map((b) => {
         const p = pityIn(ledger, b), one = onePull(wallet, ledger, b), ten = tenPulls(wallet, b);
         return (

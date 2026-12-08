@@ -2,6 +2,14 @@
 // rising two-note chime when the last pose is done. Made here with Web Audio, no files. navigator.audioSession is left alone
 // (owner's choice): Web Audio on iOS is then ambient, so the silent switch silences it and music playing goes on under it. The
 // camera is opened with audio: false, so none of it gets into the recording.
+// The daily spin (ui/DailySpin, owner 2026-12-07) uses the same context and the same on/off choice: a peg's click as each slice
+// passes the pointer, and a burst when it lands on a ticket.
+
+import { getPref } from '../state/prefs';
+
+/** Sounds on or off: this phone's choice (capture's sound button sets it), on until turned off. */
+export const SOUND_PREF: [string, string] = ['device', 'capture:sound'];
+export const soundOn = (): boolean => getPref<boolean>(...SOUND_PREF) !== false;
 
 let ctx: AudioContext | null = null;
 
@@ -35,7 +43,7 @@ function click(c: AudioContext, at: number, len: number, hz: number, peak: numbe
   s.start(at);
 }
 
-export type Sound = 'tick' | 'shutter' | 'chime';
+export type Sound = 'tick' | 'shutter' | 'chime' | 'peg' | 'burst';
 export function playSound(kind: Sound) {
   const c = ctx;
   if (!c || c.state !== 'running') return;
@@ -43,5 +51,8 @@ export function playSound(kind: Sound) {
   if (kind === 'tick') tone(c, 1760, t, 0.05, 0.25, 'triangle');
   // The mirror going up then the curtain: two clicks 70 ms apart, the second softer and lower.
   else if (kind === 'shutter') { click(c, t, 0.045, 3200, 0.9); click(c, t + 0.07, 0.06, 2000, 0.6); }
+  else if (kind === 'peg') click(c, t, 0.018, 2600, 0.35); // a wheel's peg against the pointer
+  // A ticket: a bright run up (C6 E6 G6 C7) over a spray of noise.
+  else if (kind === 'burst') { click(c, t, 0.25, 5200, 0.25); [1047, 1319, 1568, 2093].forEach((hz, i) => tone(c, hz, t + i * 0.06, 0.4, 0.22, 'triangle')); }
   else { tone(c, 784, t, 0.35, 0.3); tone(c, 1175, t + 0.13, 0.5, 0.3); } // G5 then D6: done
 }

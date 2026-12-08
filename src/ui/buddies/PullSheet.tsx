@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canSpend, choose, CHOOSE, dupeRefund, ODDS, pityIn, pull, PULL, pulledCount, type Ledger, type Spend, type Wallet } from '../../domain/buddies/gacha';
+import { canSpend, choose, CHOOSE, dupeRefund, ODDS, pityIn, pull, PULL, pulledCount, ticketsOn, type Ledger, type Spend, type Wallet } from '../../domain/buddies/gacha';
 import { ACCESSORY, BUDDY, POOL, RARITIES, type Banner, type Rarity } from '../../domain/buddies/roster';
 import { BOX, BuddySprite, drawnSize } from './BuddySprite';
 import { useSheet } from '../useSheet';
@@ -55,7 +55,7 @@ export function PullSheet({ mode: first, banner: firstBanner, ledger, wallet, to
       <section ref={box} className="sheet bu-sheet" role="dialog" aria-modal="true" aria-label={TITLE[mode]}>
         <div className="sheet-head">
           <h2>{TITLE[mode]}</h2>
-          <span className="bu-sheet-wallet small"><i className="bu-coin" aria-hidden="true" />{wallet.points.toLocaleString('en-US')}<span className="sr-only"> points,</span> <i className="bu-ticket" aria-hidden="true" />{wallet.tickets}<span className="sr-only"> tickets</span></span>
+          <span className="bu-sheet-wallet small"><i className="bu-coin" aria-hidden="true" />{wallet.points.toLocaleString('en-US')}<span className="sr-only"> points,</span> <i className="bu-ticket" aria-hidden="true" />{ticketsOn(wallet, banner)}<span className="sr-only"> tickets</span></span>
           <button className="mini" onClick={onClose}>Done</button>
         </div>
         <div className="st-range bu-seg" role="group" aria-label="Mode">
@@ -84,8 +84,8 @@ export function PullSheet({ mode: first, banner: firstBanner, ledger, wallet, to
               <p className="small muted">Any of a rarity can land, even one you have: a duplicate gives {pts(dupeRefund(banner))} back.</p>
               {mode === 'pull'
                 ? <button className="primary wide" disabled={!can || busy || held} onClick={() => roll('pull')}>{can ? `Pull for ${pts(PULL[banner])}` : `Pull needs ${pts(PULL[banner])}`}</button>
-                : <button className="primary wide" disabled={!can || busy || held} onClick={() => roll('ticket')}>{wallet.tickets ? `Use a ticket (${wallet.tickets} left)` : 'No tickets yet'}</button>}
-              {mode === 'ticket' && !wallet.tickets && <p className="small muted">Tickets come from goal weeks, every 5 sessions, and gold and platinum achievements. A ticket is a free pull on either banner.</p>}
+                : <button className="primary wide" disabled={!can || busy || held} onClick={() => roll('ticket')}>{ticketsOn(wallet, banner) ? `Use a ticket (${ticketsOn(wallet, banner)} left)` : 'No tickets yet'}</button>}
+              {mode === 'ticket' && !ticketsOn(wallet, banner) && <p className="small muted">Tickets come from goal weeks, every 5 sessions, and gold and platinum achievements. A ticket is a free pull on either banner.</p>}
             </>
           ) : (
             <>

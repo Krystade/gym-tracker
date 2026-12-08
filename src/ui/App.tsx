@@ -179,7 +179,7 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
   // them changes the tab, so the one lit is the one it came from: a lift from Today, Log or Stats; Program from Today
   // or More; Gym and Priorities from wherever opened them; Photos, Paste and More's own screens from More.
   const current = (t: Tab) => tab === t;
-  const nav = { recapAt, tab, exercise, date, logDay, setLogDay, programOpen, photosOpen, pasteOpen, gymOpen, prioOpen, moreAt, setTab, setExercise, setProgramOpen, setPhotosOpen, setPasteOpen, setGymOpen, setPrioOpen, setMoreAt, open,
+  const nav = { recapAt, tour, tab, exercise, date, logDay, setLogDay, programOpen, photosOpen, pasteOpen, gymOpen, prioOpen, moreAt, setTab, setExercise, setProgramOpen, setPhotosOpen, setPasteOpen, setGymOpen, setPrioOpen, setMoreAt, open,
     // The walkthrough points at Today, so it opens there.
     pending, waiting, news, newsRev, bumpNews, setMe, openThread: (f: ThreadWith) => setThread(f), clearPending: () => { launchInvite = null; setPending(null); },
     viewing, viewAt, view: (f: Friend, at?: AchAt) => { setViewing(f); setViewAt(at ?? null); setTab('friends'); closeAll(); window.scrollTo(0, 0); },
@@ -217,7 +217,7 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
 }
 
 interface Nav {
-  recapAt: number; tab: Tab; exercise: string | null; date: string; logDay: string | null; setLogDay: (d: string | null) => void; programOpen: boolean; photosOpen: boolean; pasteOpen: boolean; gymOpen: boolean; prioOpen: boolean; moreAt: MoreAt | null;
+  recapAt: number; /** The first-run walkthrough is up. */ tour: boolean; tab: Tab; exercise: string | null; date: string; logDay: string | null; setLogDay: (d: string | null) => void; programOpen: boolean; photosOpen: boolean; pasteOpen: boolean; gymOpen: boolean; prioOpen: boolean; moreAt: MoreAt | null;
   setTab: (t: Tab) => void; setExercise: (x: string | null) => void; setProgramOpen: (b: boolean) => void; setPhotosOpen: (b: boolean) => void; setPasteOpen: (b: boolean) => void; setGymOpen: (b: boolean) => void; setPrioOpen: (b: boolean) => void; setMoreAt: (m: MoreAt | null) => void;
   open: (name: string) => void; showTour: () => void;
   pending: Invite | null; clearPending: () => void; waiting: number; viewing: Friend | null; viewAt: AchAt | null; view: (f: Friend, at?: AchAt) => void; unview: () => void;
@@ -253,7 +253,7 @@ function PersonScreens({ person, people, gyms, nav }: { person: Person; people: 
     },
     rev: [rawProfile.profile, programs.program, programs.plans, settings.get, settings.tags, gyms.gyms, status.status, ach.since, buddies.kept],
   });
-  const { tab, exercise, date, logDay, setLogDay, programOpen, photosOpen, pasteOpen, gymOpen, prioOpen, moreAt, setTab, setExercise, setProgramOpen, setPhotosOpen, setPasteOpen, setGymOpen, setPrioOpen, setMoreAt, open, showTour } = nav;
+  const { tab, exercise, date, logDay, setLogDay, programOpen, photosOpen, pasteOpen, gymOpen, prioOpen, moreAt, setTab, setExercise, setProgramOpen, setPhotosOpen, setPasteOpen, setGymOpen, setPrioOpen, setMoreAt, open, showTour, tour } = nav;
   // A screen opened from More goes back to it by name, or to the screen of More's that opened it (Paste, from Backup); from
   // anywhere else it's plain Back.
   const sub = tab === 'more' ? moreAt : null;
@@ -335,7 +335,9 @@ function PersonScreens({ person, people, gyms, nav }: { person: Person; people: 
             carried={day !== date && !logDay} recap={nav.recapAt || undefined} onSplit={() => setCarryOff(date)}
             onDay={(d) => { setLogDay(d === day ? null : d); window.scrollTo(0, 0); }} onOpen={open} onOpenProgram={top(() => setProgramOpen(true))} onOpenGym={top(() => setGymOpen(true))}
             lead={buddies.lead && { def: buddies.lead, name: nameOf(buddies, buddies.lead.id), held: heldOf(buddies, buddies.lead.id) }} onOpenBuddies={top(() => setTab('buddies'))}
-            buddies={buddies.kept && { start: buddies.kept.start, ledger: buddies.ledger }}
+            buddies={buddies.kept && { start: buddies.kept.start, ledger: buddies.ledger, ...(buddies.spun && { spun: buddies.spun }) }}
+            // Not under the first-run walkthrough: its spotlight rings Add exercise, which the wheel would push under the sheet.
+            spin={tour ? undefined : { spins: buddies.kept?.spins ?? null, key: cloud.link === undefined ? undefined : uid ?? null, onSpin: buddies.spin }}
             onOpenDay={(d) => { setHistoryAt(d); toDays(); }} photos={photos.metas} onOpenPhotos={top(() => { setShootFirst(true); setPhotosOpen(true); })} />
           : tab === 'log' ? <LogScreen view={logView} onView={setLogView} store={store} onOpen={open} focus={historyAt} onFocused={() => setHistoryAt(null)} onAddTo={(d) => { setLogDay(d === day ? null : d); setTab('today'); window.scrollTo(0, 0); }} />
           : tab === 'buddies' ? <BuddiesScreen buddies={buddies} entries={store.entries} today={date} profile={rawProfile.profile} />

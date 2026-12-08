@@ -19,7 +19,8 @@ import { useAchievements, useAchOpen } from '../state/useAchievements';
 import { NextRow, UnlockRow } from './AchievementsSheet';
 import { earned, earnedOn, INCOME, type DayEarned } from '../domain/buddies/points';
 import { trainingOf } from '../domain/buddies/stats';
-import { walletOf, type Ledger } from '../domain/buddies/gacha';
+import { allTickets, walletOf, type Ledger, type Wallet } from '../domain/buddies/gacha';
+import type { SpinTotals } from '../domain/buddies/spin';
 import { goalsFor, weekCount, type WeekCount, type WeekGoals } from '../domain/weekGoal';
 import { WeekRings, weekWords } from './WeekRings';
 
@@ -57,7 +58,7 @@ export function LastWorkoutLine({ entries, date, today, profile, onOpen }: { ent
  * earnedOn, `earned` itself a day apart, so the two never disagree), line by line, its tickets by where they came from, how far the
  * next session ticket is, and a way to spend them. `wallet`: what's left to spend now, once the buddies' spends are read.
  */
-function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: { points: number; tickets: number } | null; week: { count: WeekCount; goals: WeekGoals }; onOpen?: () => void }) {
+function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: Wallet | null; week: { count: WeekCount; goals: WeekGoals }; onOpen?: () => void }) {
   const p = pay.parts;
   const rows: [string, number][] = [
     [plural(p.sets / INCOME.set, 'set'), p.sets], ['Cardio', p.cardio], ['Session', p.sessions], ['Goal week hit', p.goalWeeks], ['Achievements', p.awards],
@@ -87,7 +88,7 @@ function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: {
         </div>
       </div>
       {onOpen && <button type="button" className="wide finish-buddies" onClick={onOpen}>
-        Open Buddies{wallet ? ` · ${wallet.tickets > 0 ? plural(wallet.tickets, 'ticket') : `${wallet.points.toLocaleString('en-US')} pts`}` : ''}
+        Open Buddies{wallet ? ` · ${allTickets(wallet) > 0 ? plural(allTickets(wallet), 'ticket') : `${wallet.points.toLocaleString('en-US')} pts`}` : ''}
       </button>}
     </section>
   );
@@ -100,7 +101,7 @@ function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: {
 export function FinishCard({ entries, date, today, profile, program, plans, planName, how, body, settings, owner, onMore, buddies, onOpenBuddies }: {
   entries: SetEntry[]; date: string; today: string; profile: Profile; program: Program | null; plans: DayPlan[]; planName?: string;
   how: 'finish' | 'auto' | null; body: readonly BodyDay[]; settings: SettingsStore; owner: string; onMore?: () => void;
-  buddies?: { start: string; ledger: Ledger | null } | null; onOpenBuddies?: () => void;
+  buddies?: { start: string; ledger: Ledger | null; /** What the daily spins paid (domain/buddies/spin). */ spun?: SpinTotals } | null; onOpenBuddies?: () => void;
 }) {
   const s = useMemo(() => finishSummary(entries, date, profile), [entries, date, profile]);
   const up = useMemo(() => nextUp(entries, program, plans, date, zone()), [entries, program, plans, date]);
@@ -127,7 +128,7 @@ export function FinishCard({ entries, date, today, profile, program, plans, plan
   const start = buddies?.start, ledger = buddies?.ledger ?? null;
   const training = useMemo(() => (start ? trainingOf(entries, { start, today, profile }) : null), [entries, start, today, profile]);
   const pay = useMemo(() => (training ? earnedOn(training, ach, date) : null), [training, ach, date]);
-  const wallet = useMemo(() => (training && ledger ? walletOf(earned(training, ach), ledger) : null), [training, ach, ledger]);
+  const wallet = useMemo(() => (training && ledger ? walletOf(earned(training, ach), ledger, buddies?.spun) : null), [training, ach, ledger, buddies?.spun]);
   // The week up to this day, against both goals (domain/weekGoal), for the rings.
   const week = useMemo(() => ({ goals: goalsFor(profile, entries)(date), count: weekCount(entries, date, date) }), [profile, entries, date]);
 
