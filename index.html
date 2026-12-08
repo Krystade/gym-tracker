@@ -15,6 +15,11 @@
     <title>Gym Tracker</title>
   </head>
   <body>
+    <!-- The status bar's colour. Without the tag above, iOS 26+ still frosts the top of the Home Screen app unless a
+         fixed, near-full-width, visible element sits at the top centre, 4px down (WebKit's fixedContainerEdges); its
+         background-color then fills the status bar. This strip declares --bg and paints nothing (background-clip:
+         text). styles.css .ios-edge; e2e/top-edge.spec.ts fails if it stops qualifying. -->
+    <div class="ios-edge" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

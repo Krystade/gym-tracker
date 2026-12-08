@@ -72,6 +72,12 @@ button + p, .form-actions + p, .photo-add + p, p.warn { margin-top: 10px; }
 .screen { flex: 1; width: 100%; max-width: 720px; margin-inline: auto; padding: calc(var(--sat) + 12px) calc(16px + var(--sar)) calc(var(--sab) + 84px + var(--walk-h, 0px) + var(--rest-h, 0px)) calc(16px + var(--sal)); }
 /* Above the screens (the banner and spotlight paint over it); its height is the notch inset, 0 off a phone. */
 .status-backdrop { position: fixed; top: 0; left: 0; right: 0; height: var(--sat); z-index: 5; background: var(--bg); pointer-events: none; }
+/* iOS 26+ status bar (index.html .ios-edge): WebKit hit-tests the top centre 4px down, walks up to the first fixed or
+   sticky box, and takes its background-color for the status bar if it is >= 90% of the width, visible and over 10px tall.
+   Above everything (sheets and their dimmers too), so every screen has it; it declares --bg and, clipped to its
+   (absent) text, paints nothing. */
+.ios-edge { position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 2147483647; pointer-events: none;
+  background-color: var(--bg); -webkit-background-clip: text; background-clip: text; }
 /* On the screen you see, not the layout viewport iOS can leave behind after a keyboard or picker (src/ui/viewportPin.ts). */
 /* Sticky top bars (.banner, .picker-head, .profile-bar, .viewing-bar) stick at --vv-top for the same reason. */
 .status-backdrop { translate: 0 var(--vv-top, 0px); }
