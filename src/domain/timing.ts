@@ -347,11 +347,12 @@ export function planSeconds(steps: readonly Step[], o: { kept?: (ex: string) => 
 
 /**
  * How long a logged day took: from the start of its first timed set (its done-time less SET_WORK) to the done-time of its
- * last. Null with fewer than 2 timed sets. The session forecast (learn/session) predicts the same span.
+ * last. Null with fewer than 2 timed sets, or when a set's time can't be read (a span with a hole in it isn't the session's).
+ * The session forecast (learn/session) predicts the same span.
  */
 export function sessionMinutes(entries: SetEntry[], date: string): number | null {
   const day = timedDay(entries, date);
-  if (day.length < 2) return null;
+  if (day.length < 2 || day.some((e) => !Number.isFinite(secs(e)))) return null;
   return Math.round((secs(day.at(-1)!) - secs(day[0]) + SET_WORK) / 60);
 }
 

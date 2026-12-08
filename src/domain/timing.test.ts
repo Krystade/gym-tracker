@@ -70,6 +70,13 @@ describe('plan length (prescribed: the timer’s rests, not his habit)', () => {
     expect(sessionMinutes(log, '2026-09-28')).toBe(41); // 40 min and the first set's 40 s
     expect(sessionMinutes([at('2026-09-28', '18:00')], '2026-09-28')).toBeNull();
   });
+  it('is null, not NaN, when a set’s time can’t be read', () => {
+    const log = [at('2026-09-28', '18:00'), at('2026-09-28', '18:40', 'Cable Curl')];
+    const bad = { ...at('2026-09-28', '18:00'), loggedAt: '2026-09-28T17:63:00.000Z' };
+    expect(Date.parse(bad.loggedAt)).toBeNaN();
+    expect(sessionMinutes([...log, bad], '2026-09-28')).toBeNull();
+    expect(sessionMinutes([log[0], bad], '2026-09-28')).toBeNull();
+  });
   it('picks the most sets per session whose every day fits the minutes', () => {
     const build = (per: number): Program => ({ key: 'program', perSession: per, createdAt: '', days: [{ name: 'A', slots: [{ exercise: 'Bench Press', sets: per, repMin: 8, repMax: 12 }] }] });
     const est = (d: Program['days'][number]) => d.slots[0].sets * 3; // 3 min a set
