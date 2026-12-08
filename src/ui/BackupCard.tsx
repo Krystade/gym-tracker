@@ -38,7 +38,8 @@ export function BackupCard({ backup, replaced }: { backup: BackupStore; replaced
       {last && <p className={due ? 'warn small' : 'muted small'}>{last}</p>}
       <p className="small">{ONLY_HERE}</p>
       <label className="button wide" aria-disabled={busy ? true : undefined}>{busy === 'restore' ? 'Restoring…' : 'Restore from backup'}
-        <input type="file" accept=".json,application/json" hidden disabled={busy != null} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void backup.restore(f); }} />
+        {/* No accept filter: iOS 26 greyed out every .json in Files with it (owner, 2026-12-07); the restore reads the file and says if it is not a backup. */}
+        <input type="file" hidden disabled={busy != null} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void backup.restore(f); }} />
       </label>
       <p className="muted small">Adds what the file has that this phone doesn’t. Nothing is doubled up.</p>
       <Status msg={backup.msg} />

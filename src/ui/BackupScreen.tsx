@@ -49,6 +49,8 @@ export function BackupScreen({ store, profile, body, backup, cloud, onOpenPaste 
   async function onFile(file: File) {
     let text: string;
     try { text = await file.text(); } catch (e) { setResult({ added: 0, updated: 0, same: 0, kept: false, held: 0, errors: [{ row: 0, message: `Could not read the file: ${String(e)}` }] }); return; }
+    // The picker no longer filters by type (iOS 26 greyed everything out with a filter): anything else is said, not parsed.
+    if (!/\.(csv|json|tsv|txt)$/i.test(file.name)) { setResult({ added: 0, updated: 0, same: 0, kept: false, held: 0, errors: [{ row: 0, message: `${file.name} isn’t a .csv or .json file.` }] }); return; }
     if (/\.json$/i.test(file.name)) {
       // A backup file picked here: restored, as Restore from backup would.
       if (/^\s*\{"kind":"gym-tracker-backup"/.test(text)) { await backup.restore(file); return; }
@@ -130,7 +132,8 @@ export function BackupScreen({ store, profile, body, backup, cloud, onOpenPaste 
       <section className="card">
         {/* Off while the card asks, so a second pick can't leave the first file unanswered. */}
         <label className="button wide" aria-disabled={ask ? true : undefined}>Import CSV
-          <input type="file" disabled={ask != null} multiple accept=".csv,.json,text/csv,application/json" hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void onFiles(fs); }} />
+          {/* No accept filter: iOS 26 greyed out every .csv and .json in Files with it (owner, 2026-12-07); onFile checks the name instead. */}
+          <input type="file" disabled={ask != null} multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void onFiles(fs); }} />
         </label>
         <button className="wide" onClick={onOpenPaste}>Paste from notes</button>
         <p className="muted small">History CSV, a name-mappings or priority profile .json, body.csv, or MyFitnessPal’s export (unzip it in Files, then pick Measurement-Summary and Nutrition-Summary together).</p>
