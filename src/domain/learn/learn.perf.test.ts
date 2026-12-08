@@ -28,6 +28,21 @@ const SLACK = process.env.CI ? 4 : 1;
 // Every run is timed in idle milliseconds (domain/perfClock.sample): its wall time over how much busier the machine was beside
 // it than idle, so the full suite running beside this file doesn't fail a budget the code still meets alone.
 
+const fmt = (xs: number[]) => xs.map((t) => t.toFixed(1)).join(', ');
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/** The log again, every set a new object: no cache keyed by the sets (or the array) knows it, so what reads it refits. */
+const cold = (log: readonly SetEntry[]): SetEntry[] => log.map((e) => ({ ...e }));
+/**
+ * A reuse is gated against the refit it saves, both timed in the same run (each the median of several, in idle ms). A fixed
+ * few-ms budget for it failed under load (2026-12-07: 5.4 ms against 5, the code no slower): load slows the reuse and the refit
+ * alike, so their ratio holds where the budget didn't. A cache that stops working makes the reuse cost the refit, and fails.
+ * The reuse may cost at most 1/REUSE of the refit (desktop: about 1/10 to 1/100).
+ */
+const REUSE = 4;
+function cheaper(what: string, reuse: number[], refit: number[]) {
+  expect(median(reuse), `${what}: reuse (ms) ${fmt(reuse)} against the refit it saves (ms) ${fmt(refit)}`).toBeLessThan(median(refit) / REUSE);
+}
+
 // Phone budget (00-core §1.3): with 5 years of training (1,000 sessions, ~4 a week: ~14k sets) a refit after one more set stays
 // under 50 ms on an iPhone 13 mini. The new set rebuilds only today's session block and copies only its rows (learn/capacity);
 // the rest is the solve. Desktop Node does it in ~15–25 ms, so the gate is the phone's own 50 ms: a wide margin for a slow or
@@ -95,7 +110,7 @@ it('fits 5 years of timed sessions in under 50 ms', () => {
 }, 120000);
 
 // A set logged today makes a new log, but the days before are the same: the plan header's length and pace reuse the fit and
-// only read today. Gated at 5 ms a set (desktop ~1 ms).
+// only read today. Desktop ~1 ms a set; gated against the pace fit it saves, on the same log with every set new (cheaper).
 it('a set logged today re-reads only today for the plan’s length and his pace', () => {
   const { entries } = paceLog(3, { sessions: 1000 });
   const date = '2031-01-01';
@@ -115,14 +130,22 @@ it('a set logged today re-reads only today for the plan’s length and his pace'
     sessionLengths(next, date, slots);
     times.push(stop(t));
   }
-  times.sort((a, b) => a - b);
   expect(sessionLengths(log, date, slots).pace).not.toBeNull();
-  expect(times[0], `per set (ms): ${times.map((t) => t.toFixed(1)).join(', ')}`).toBeLessThan(5 * SLACK);
+  // Against the pace fit alone (the smaller of the two refits it saves; the core's is the knee's, below): either cache lost
+  // costs a set at least that.
+  const refits: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    const next = cold(log);
+    const t = start();
+    paceFit(next);
+    refits.push(stop(t));
+  }
+  cheaper('per set', times, refits);
 }, 120000);
 
 // Item 17's knee (learn/rest), with knees in use (Rahimi-like recovery, 1–3 min rests, 5 years): the timer's after each set, and the
 // day's δ when the plan runs past its minutes (TodayScreen, on each log change). The core as of the days before is kept while
-// they're the same sets, so a set logged today reads only today. Desktop ~0.5 ms and ~6 ms; gated at 5 ms and 25 ms.
+// they're the same sets, so a set logged today reads only today. Desktop ~0.5 ms and ~6 ms; the knee gated against the refit it saves (cheaper), the δ at 25 ms.
 it('the knee after a set, and the day’s δ, stay cheap as today’s sets are logged', () => {
   const { entries } = simulate(3, { sessions: 1000, gapMedian: 90, gapSd: 0.6, truth: { aSame: 5, tau: 120, rho: 0.1, aCross: 1.5, aLift: SIM_LIFTS.map(() => 4.25) } });
   const date = '2031-06-01';
@@ -148,8 +171,16 @@ it('the knee after a set, and the day’s δ, stay cheap as today’s sets are l
     expect(restDelta(after, date, slots, 30)).toBeGreaterThan(DELTA);
     delta.push(stop(t));
   }
-  knee.sort((a, b) => a - b); delta.sort((a, b) => a - b);
-  expect(knee[0], `knee per set (ms): ${knee.map((t) => t.toFixed(1)).join(', ')}`).toBeLessThan(5 * SLACK);
+  // The knee against the refit it saves: the same log with its past days new (cheaper).
+  const last = log.at(-1)!, refits: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    const before = cold(log.slice(0, -1));
+    const t = start();
+    kneeAfter(before, last);
+    refits.push(stop(t));
+  }
+  cheaper('knee per set', knee, refits);
+  delta.sort((a, b) => a - b);
   expect(delta[0], `δ per log (ms): ${delta.map((t) => t.toFixed(1)).join(', ')}`).toBeLessThan(25 * SLACK);
 }, 120000);
 
@@ -211,7 +242,7 @@ it('the volume steps stay cheap after a set is logged', () => {
 // a first-entry time): the prequential kernel score is pairs × half-lives, ~50 ms on desktop Node. Gated at 100 ms: twice the
 // phone's per-set budget, once a day. Best of several, each a new day (so a real refit). The reuse re-reads each day's first time
 // (~3 ms on desktop Node, each instant parsed and placed in the zone once: learn/remind wallClock).
-it('fits 5 years of reminder history in under 100 ms, once a day; a set logged today reuses it in under 5 ms', () => {
+it('fits 5 years of reminder history in under 100 ms, once a day; a set logged today reuses it at a fraction of that', () => {
   const { entries } = paceLog(3, { sessions: 1000, breaks: 0.02 });
   const last = entries.reduce((d, e) => (e.date > d ? e.date : d), '');
   for (let k = 0; k < 3; k++) fitReminder([...entries], addDays(last, 1 + k), 'UTC');
@@ -235,14 +266,13 @@ it('fits 5 years of reminder history in under 100 ms, once a day; a set logged t
     fitReminder(next, today, 'UTC');
     per.push(stop(t));
   }
-  per.sort((a, b) => a - b);
-  expect(per[0], `per set (ms): ${per.map((t) => t.toFixed(1)).join(', ')}`).toBeLessThan(5 * SLACK);
+  cheaper('per set', per, times); // against the day's fit it reuses
 }, 120000);
 
 // Item 15's gap model (learn/switch) refits once a day, on the first read of a new day: 5 years of timed sessions (1,000, most
 // with a pair alternated or supersetted: every one offers a group to judge) is ~80 ms on desktop Node, soft EM to convergence.
-// Gated at 150 ms; a set logged today reuses the day's fit (the days before are the same objects) in under 5 ms.
-it('fits 5 years of supersets in under 150 ms, once a day; a set logged today reuses it in under 5 ms', () => {
+// Gated at 150 ms; a set logged today reuses the day's fit (the days before are the same objects) at a fraction of the fit's cost (cheaper).
+it('fits 5 years of supersets in under 150 ms, once a day; a set logged today reuses it at a fraction of that', () => {
   const log = switchSim({ walk: 30, set: 40, rest: 120 }, '2026-01-05', 1000, 3, (_, r) => (r.next() < 0.5 ? 'superset' : r.next() < 0.5 ? 'alternate' : 'straight'));
   const last = log.reduce((d, e) => (e.date > d ? e.date : d), '');
   for (let k = 0; k < 3; k++) gapModel([...log], addDays(last, 1 + k));
@@ -267,8 +297,7 @@ it('fits 5 years of supersets in under 150 ms, once a day; a set logged today re
     expect(gapModel(next, today)).toBe(m);
     per.push(stop(t));
   }
-  per.sort((a, b) => a - b);
-  expect(per[0], `per set (ms): ${per.map((t) => t.toFixed(1)).join(', ')}`).toBeLessThan(5 * SLACK);
+  cheaper('per set', per, times); // against the day's fit it reuses
 }, 120000);
 
 it('refits per-muscle recovery on 2k sets in under 20 ms after one more set', () => {
