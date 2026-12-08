@@ -53,7 +53,7 @@ test('the target’s “?” opens why it is what it is: its lines in order, eac
 
   // A brand-new lift: a target line now, sets × range (one line: Add set stays in view), with the "?": no history, its range, 3 sets.
   const hack = await addCard(page, WHY.fresh.lift);
-  await expect(hack.getByLabel('Target')).toHaveText('3 × 8–12');
+  await expect(hack.getByLabel('Target')).toHaveText('3 × 8–12Pick a weight you could do about 8 reps with');
   await hack.getByLabel('Target').getByRole('button', { name: 'Why this weight' }).click();
   expect(await sheet.locator('.why-lines > li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-input')))).toEqual(WHY.fresh.lines);
   await expect(sheet.locator('[data-input="new"]')).toContainText('c · Default');

@@ -363,7 +363,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
       <p className="target" aria-label="Target">
         {/* The "?" stands where the target's glyph was, as on the rest bar: why this target, line by line (WhyWeight). */}
         <button type="button" className="why-btn" aria-label="Why this weight" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="help" size={22} /></button>
-        <span>{targetText}{fmtPerSide(sug.weight ?? 0, exercise, plates) && <span className="target-warm muted">{fmtPerSide(sug.weight ?? 0, exercise, plates)}</span>}{sug.warmups.length > 0 && <span className="target-warm muted">warm-up {fmtRamp(sug)}</span>}{sug.why && <span className="target-warm muted target-why">{sug.why}</span>}</span>
+        <span>{targetText}{fmtPerSide(sug.weight ?? 0, exercise, plates) && <span className="target-warm muted">{fmtPerSide(sug.weight ?? 0, exercise, plates)}</span>}{sug.warmups.length > 0 && <span className="target-warm muted">warm-up {fmtRamp(sug)}</span>}{sug.why && !(sug.weight == null && today.length > 0) && <span className="target-warm muted target-why">{sug.why}</span>}</span>
       </p>
       {why && <WhyWeightSheet exercise={exercise} target={targetText} s={sug} today={realToday} onClose={() => setWhy(false)} />}
       <ol className="sets" aria-label={`Sets for ${exercise}`}>
