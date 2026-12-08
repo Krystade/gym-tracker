@@ -7,7 +7,7 @@ import { hurts, testCounts, type SetEntry } from './types';
 import { addDays } from './analytics';
 import { isHold, isHoldLift, isTimedSet } from './care';
 import { coreBefore, decay, logBefore } from './learn';
-import { strengthOf } from './learn/strength';
+import { strengthOf, weightFor } from './learn/strength';
 import { dropsOf, type Drop } from './learn/jump';
 import { floorRung, ladderOf, nextRung, prevRung, type Ladder } from './learn/ladder';
 import { isLight, LIGHT } from './learn/deload';
@@ -301,6 +301,25 @@ export function dialIn(log: readonly SetEntry[], exercise: string, date: string,
   return { weight, steps: two ? 2 : 1, perSet, e1rm: s.e1rm };
 }
 
+/**
+ * The working weight from his strength over recent sessions (TargetRules.strengthWeight): the learning core's fatigue-adjusted
+ * level (learn/strength) gives the weights where a fresh first set leaves AIM_RIR in reserve at `repMin`–`repMax` reps (weightFor).
+ * Last time's weight `top` when it's inside them; heavier than them, the heaviest rung under them; lighter (unless `down`), the
+ * heaviest rung inside them, never past `cap` (the last weight he did in range, one step up). Null when the lift has under
+ * DIAL_MIN_SESSIONS sessions in the core, or no level (a hold, a bodyweight lift).
+ */
+export function strengthWeight(log: readonly SetEntry[], exercise: string, date: string, top: number, repMin: number, repMax: number,
+  floor: (w: number) => number, cap: number, down: boolean): { weight: number; e1rm: number; kappa: number; lo: number; hi: number } | null {
+  const core = coreBefore(learnable(log), date);
+  const l = core?.lifts.get(liftKey(exercise));
+  const s = core && l && l.unit === 'lb' && l.sessions >= DIAL_MIN_SESSIONS ? strengthOf(core, exercise, date) : null;
+  if (!s || !(s.e1rm > 0) || !(s.kappa > 0)) return null;
+  const hi = weightFor(s, repMin + AIM_RIR), lo = weightFor(s, repMax + AIM_RIR);
+  const inside = floor(hi);
+  const weight = top > hi + 1e-9 ? inside : !down && top < lo - 1e-9 ? Math.max(top, Math.min(inside, cap)) : top;
+  return weight > 0 ? { weight, e1rm: s.e1rm, kappa: s.kappa, lo, hi } : null;
+}
+
 export function learnedFor(log: readonly SetEntry[], exercise: string, date: string): { ladder: Ladder | null; drop: Drop | null } {
   log = learnable(log); // the log without sets marked not used (stats.learnable)
   // Only what was done before the day: a target doesn't move under you while you train.
@@ -397,7 +416,14 @@ export interface TargetRules { plusOneRir: number; toppedSessions: number;
   /** An increase's weight (1 or 2 steps) and reps from the strength estimate (dialIn), where the lift has enough data. */
   dialIn?: boolean;
   /** The days-since-the-lift term on the rep rule (learn/away, awayStep); left out: as TARGET_RULES has it. */
-  away?: boolean }
+  away?: boolean;
+  /** The guard (workingTop, strengthBelow); left out, on: false is the rule before it, for the backtest's comparison. */
+  guard?: boolean;
+  /**
+   * The working weight from his strength over recent sessions (strengthWeight), where the range isn't topped: true moves it
+   * either way, 'down' only lowers it. Left out: last session's weight, as before.
+   */
+  strengthWeight?: boolean | 'down' }
 /**
  * `away` on (owner, 2026-11-23): scripts/backtest-rules §G, rolling-origin CV on his log (369 sets the rule aimed, 5 blocks): the
  * shipped term (prior SD 0.05, rounded) scored the rule's own MAE, 1.491 against 1.491 (0 ± 0), and as the app runs it (this
@@ -411,6 +437,14 @@ export interface TargetRules { plusOneRir: number; toppedSessions: number;
  * reserve kept the rule's own accuracy at the planned weight (MAE 1.54 against 1.54 with the old ranges) and lets the weight go
  * up sooner. The dial-in's reps at the new weight ran about 4 reps under what he did (a handful of increases): clearly worse
  * than the jump rule's, so it stays off until a fit of it predicts as well.
+ */
+/*
+ * `guard` on, `strengthWeight` off (2026-12-07, scripts/backtest-progress §3, walk-forward on his log, 445 lift-sessions at the
+ * default ranges). The guard moved 66 targets; reps per set at the planned weight went from MAE 1.58 to 1.44 (on those 66, 1.94 to
+ * 0.97), targets with a set outside the range from 102 to 40, and he did the target's weight 61.8 % of the time against 62.2 %.
+ * Its "every set under the range" half (strengthBelow) never fired there. The strength weight on top of it, down only: MAE 1.44
+ * (no better), weight done 59.1 %, out of range 35; either way: MAE 1.62, 56.2 %, 60; with the band at 0 or −2 in reserve
+ * instead of AIM_RIR, no better. Not as accurate and it doesn't clear the targets outside the range, so it stays off.
  */
 export const TARGET_RULES: TargetRules = { plusOneRir: 2, toppedSessions: 2, away: true, oneToppedRir: 2, dialIn: false };
 /** The rules before round 69 (two topped sessions always, one step at a time), for the backtest's comparison. */
@@ -688,11 +722,11 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   let range = rangeOf(learned);
   let repMin = range?.repMin ?? st.repMin, repMax = range?.repMax ?? st.repMax;
   // The guard (workingTop): a heaviest weight under the range, with a lighter one that reached it, isn't the weight to train at.
-  const guard = workingTop(working, load, repMin, repMax);
+  const guard = rules.guard === false ? { top: heaviest, below: null } : workingTop(working, load, repMin, repMax);
   const top = guard.top, below = guard.below;
   if (below && !(top > 0) && heaviest > 0) { learned = none; range = null; repMin = st.repMin; repMax = st.repMax; } // down to bodyweight or help
   /** A session's working weight, read the same way (the session before, for "topped two sessions running"). */
-  const topOf = (sets: SetEntry[]) => workingTop(sets, load, repMin, repMax).top;
+  const topOf = (sets: SetEntry[]) => (rules.guard === false ? Math.max(...sets.filter(isTraining).map(load)) : workingTop(sets, load, repMin, repMax).top);
   // Full stack holds a loaded lift's weight (an assisted lift's "less help" is not more on the stack it maxed: it still steps), unless
   // the guard took the target below the stack's top.
   const stacked = stack != null && top > 0 && !(below && top < stack);
@@ -799,7 +833,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
   // from those sets gives at the bottom, on the lift's loadable weights, each set aimed there.
   const typedStep = st.increment !== DEFAULT_INCREMENT;
   const snapLadder = !typedStep ? learned.ladder : null;
-  const weak = !below && !unit && !body && top > 0 && !stacked
+  const weak = rules.guard !== false && !below && !unit && !body && top > 0 && !stacked
     ? strengthBelow(working, repMin, (x) => (snapLadder ? floorRung(snapLadder, x) : Math.floor(x / st.increment + 1e-9) * st.increment)) : null;
   if (weak) {
     const n = planned != null && planned > 0 ? planned : working.length;
@@ -866,6 +900,29 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     parts.push(progress(toppedWhat), rangePart(st, exercise, hold));
     planLine();
     return { kind: 'maxed', weight: 0, reps: st.repMax, last: last.sets, ...belowTag, text: `BW × ${st.repMax}s held: add weight or try a harder variation`, parts };
+  }
+  // The weight from his strength over recent sessions (TargetRules.strengthWeight), where the range isn't topped: moved when last
+  // time's weight is outside the weights the estimate puts his range at, each set last time's same set moved by what the weight
+  // change is worth on his reps–load slope (κ·E·(1/w − 1/top)), within the range.
+  if (rules.strengthWeight && !unit && !body && top > 0 && !stacked) {
+    const ladder = !typedStep ? learned.ladder : null;
+    const floor = (x: number) => (ladder ? floorRung(ladder, x) : Math.floor(x / st.increment + 1e-9) * st.increment);
+    const up1 = (x: number) => (ladder ? nextRung(ladder, x) : x + st.increment);
+    const reached = (xs: SetEntry[]) => { const t = topOf(xs); return Math.max(...xs.filter((x) => isTraining(x) && load(x) === t).map((x) => x.reps as number)) >= repMin; };
+    const ok = before.slice(Math.max(0, at)).find((x) => x.sets.some(isTraining) && reached(x.sets));
+    const m = strengthWeight(entries, exercise, date, top, repMin, repMax, floor, up1(ok ? topOf(ok.sets) : top), rules.strengthWeight === 'down');
+    if (m && m.weight !== top) {
+      const dC = m.kappa * m.e1rm * (1 / m.weight - 1 / top);
+      const aimed = atTop.map((x) => clamp(Math.floor((unspotted(x).reps as number) + dC + 1e-9), 1, repMax));
+      const perSet = extend(aimed);
+      parts.push(progress(toppedWhat), ...rangeLines(), { key: 'dial', what: 'Your strength, from your recent sessions',
+        value: `e1RM about ${Math.round(m.e1rm)} lb puts ${repMin}–${repMax} reps at ${lb(Math.round(m.lo))}–${lb(Math.round(m.hi))}: last time’s reps ${dC >= 0 ? '+' : '−'}${r05(Math.abs(dC))} a set at ${lb(m.weight)}`,
+        evidence: { ev: 'b', method: 'the learning core’s fatigue-adjusted estimate from every working set of the lift, the recent ones weighted most' } },
+        stepPart(m.weight > top ? 'Up' : 'Down', `${lb(top)} → ${lb(m.weight)}`, typedStep, ladder));
+      planLine(aimed.length);
+      return { kind: 'reps', weight: m.weight, reps: Math.min(...perSet), perSet, last: last.sets, ...belowTag, why: `${lb(m.weight)}: from your strength over recent sessions`,
+        text: `${lb(m.weight)} × ${perSet.join(' · ')}`, parts };
+    }
   }
   // Bodyweight reps have no weight to add, so their target is not capped by the range. Holds step in 5 s, like the stepper,
   // and have no RIR.

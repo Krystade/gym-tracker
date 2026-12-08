@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Flag, SetEntry } from './types';
-import { nextTarget, workingTop } from './progression';
+import { nextTarget, TARGET_RULES, workingTop, type TargetRules } from './progression';
+import { ladderOf, nextRung } from './learn/ladder';
 
 // The guard (owner, 2026-12-07): last time's heaviest weight under the range's bottom, with lighter sets that reached it, doesn't
 // set the weight trained at. Synthetic logs only: the shape of the bug, not his numbers.
@@ -131,5 +132,43 @@ describe('workingTop', () => {
     expect(workingTop(sess('Curl', [[40, 5], [25, 7]]), w, 8, 12)).toEqual({ top: 40, below: null });
     // Warm-ups and tests aren't training sets: they neither trigger it nor are picked.
     expect(workingTop(sess('Curl', [[40, 5, fl('test')], [30, 4, fl('warmup')], [25, 12]]), w, 8, 12)).toEqual({ top: 25, below: null });
+  });
+  it('is off with `guard: false` (the rule before it, for the backtest)', () => {
+    expect(nextTarget(sess(RAISE, [[40, 5], [25, 12], [25, 10]]), RAISE, R814, NEXT, 4, false, { ...TARGET_RULES, guard: false })).toMatchObject({ weight: 40, perSet: [5, 5, 5, 5] });
+  });
+});
+
+describe('the weight from his strength over recent sessions (TargetRules.strengthWeight): off in the shipped rules', () => {
+  const R = 'Seated Cable Row';
+  const row = (date: string, k: number, weight: number, reps: number, rir?: number): SetEntry =>
+    ({ id: `sw|${date}|${k}|${weight}`, date, seq: seq++, exercise: R, setNo: k, weight, reps, rir, flags: [], source: 't' });
+  const days = ['2026-10-01', '2026-10-04', '2026-10-07', '2026-10-10', '2026-10-13', '2026-10-16'];
+  const base = days.flatMap((d) => [1, 2, 3].map((k) => row(d, k, 100, 10, 2)));
+  const last = (w: number, reps: number[], from = base) => [...from, ...reps.map((r, i) => row('2026-10-19', i + 1, w, r))];
+  const st = { key: 'seated cable row', repMin: 8, repMax: 12, increment: 5 };
+  const on = (sw: TargetRules['strengthWeight']) => ({ ...TARGET_RULES, strengthWeight: sw });
+
+  it('is off as shipped: one heavy session under the range keeps its weight (double progression)', () => {
+    expect(TARGET_RULES.strengthWeight).toBeUndefined();
+    expect(nextTarget(last(130, [5, 4, 4]), R, st, '2026-10-22')).toMatchObject({ weight: 130, perSet: [5, 4, 4] });
+  });
+  it('switched on, a weight his recent sessions say is too heavy comes down into the range, each set moved by the slope', () => {
+    for (const sw of ['down', true] as const) {
+      const t = nextTarget(last(130, [5, 4, 4]), R, st, '2026-10-22', null, false, on(sw))!;
+      expect(t.weight).toBeLessThan(130);
+      expect(t.perSet!.every((r) => r >= 8 && r <= 12)).toBe(true);
+      expect(t.parts.find((p) => p.key === 'dial')?.value).toMatch(/^e1RM about \d+ lb puts 8–12 reps at/);
+      expect(t.parts.find((p) => p.key === 'step')?.value).toBe(`130 lb → ${t.weight} lb`);
+    }
+  });
+  it('“down” never raises; either way never past the last weight done in range plus one step', () => {
+    const light = last(70, [11, 10, 10]);
+    expect(nextTarget(light, R, st, '2026-10-22', null, false, on('down'))!.weight).toBe(70);
+    const up = nextTarget(light, R, st, '2026-10-22', null, false, on(true))!;
+    expect(up.weight).toBeGreaterThan(70);
+    expect(up.weight).toBeLessThanOrEqual(nextRung(ladderOf(light, R)!, 70));
+  });
+  it('needs a few sessions of the lift', () => {
+    expect(nextTarget(last(130, [5, 4, 4], base.slice(0, 3)), R, st, '2026-10-22', null, false, on(true))!.weight).toBe(130);
   });
 });

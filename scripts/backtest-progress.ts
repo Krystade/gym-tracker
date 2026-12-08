@@ -1,5 +1,6 @@
 // Round 69's walk-forward replay of the next-set rule (suggest.nextSet) and weight progression (progression TARGET_RULES:
-// one topped session at 2+ in reserve, the dial-in) against the rules before it, on an exported log.
+// one topped session at 2+ in reserve, the dial-in) against the rules before it, on an exported log; and (2026-12-07) the working
+// weight: the guard, and the weight from the strength estimate over recent sessions.
 //
 //   npx jiti scripts/backtest-progress.ts log.csv [--out result.json]
 //
@@ -125,10 +126,63 @@ for (const D of dates) {
     }
   }
 }
+// ---- 3. The working weight (2026-12-07) ----------------------------------------------------------------------------------------
+// before: the shipped rules without the guard (the weight is last session's heaviest). guard: with it (progression workingTop,
+// strengthBelow). strength / strengthDown: the guard and the weight from the strength estimate over recent sessions
+// (TargetRules.strengthWeight), either way or only down. Scored as §2 (set k at the target's weight against target k), plus how
+// often he did the target's weight at all, how often a target's reps land outside the range, and the same on only the sessions
+// where a variant's target differs from before's.
+type W = { pairs: Pair[]; diffPairs: Pair[]; baseDiffPairs: Pair[]; sessions: number; hit: number; out: number; under: number; diff: number; diffHit: number; baseDiffHit: number };
+const w0 = (): W => ({ pairs: [], diffPairs: [], baseDiffPairs: [], sessions: 0, hit: 0, out: 0, under: 0, diff: 0, diffHit: 0, baseDiffHit: 0 });
+const WV: [string, TargetRules][] = [['before', { ...TARGET_RULES, guard: false }], ['guard', TARGET_RULES],
+  ['strength', { ...TARGET_RULES, strengthWeight: true }], ['strengthDown', { ...TARGET_RULES, strengthWeight: 'down' }]];
+const WR: Record<string, W> = Object.fromEntries(WV.map(([k]) => [k, w0()]));
+const score = (t: Target, sets: SetEntry[]) => {
+  const pairs: Pair[] = [];
+  let k = 0;
+  for (const x of sets) { if (x.weight === t.weight) pairs.push({ p: t.perSet ? t.perSet[Math.min(k, t.perSet.length - 1)] : t.reps, a: x.reps as number }); k++; }
+  return pairs;
+};
+for (const D of dates) {
+  const day = log.filter((e) => e.date === D).sort(byOrderDone);
+  const before = logBefore(log, D) as SetEntry[];
+  if (!before.length) continue;
+  const lifts = [...new Map(day.filter(measured).map((e) => [liftKey(e.exercise), e.exercise])).values()];
+  for (const L of lifts) {
+    if (isHoldLift(L, before)) continue;
+    const sets = day.filter((e) => liftKey(e.exercise) === liftKey(L) && isTraining(e));
+    const st = newSt(L);
+    const ts = WV.map(([, rules]) => { try { return nextTarget(before, L, st, D, null, false, rules); } catch { return null; } });
+    const base = ts[0];
+    if (!base || base.kind === 'carry' || base.kind === 'test') continue;
+    const basePairs = score(base, sets);
+    WV.forEach(([name], i) => {
+      const t = ts[i];
+      if (!t) return;
+      const r = WR[name], pairs = score(t, sets);
+      r.sessions++;
+      r.pairs.push(...pairs);
+      if (pairs.length) r.hit++;
+      const min = t.range?.repMin ?? st.repMin, max = t.range?.repMax ?? st.repMax;
+      const reps = t.perSet ?? [t.reps];
+      if (reps.some((x) => x < min)) r.under++;
+      if (reps.some((x) => x < min || x > max)) r.out++;
+      if (t.weight !== base.weight || JSON.stringify(t.perSet) !== JSON.stringify(base.perSet)) {
+        r.diff++; r.diffPairs.push(...pairs); r.baseDiffPairs.push(...basePairs);
+        if (pairs.length) r.diffHit++;
+        if (basePairs.length) r.baseDiffHit++;
+      }
+    });
+  }
+}
+const weight = Object.fromEntries(Object.entries(WR).map(([k, r]) => [k, { sessions: r.sessions, atPlannedWeight: stats(r.pairs), weightHit: r3(100 * r.hit / Math.max(1, r.sessions)),
+  outOfRange: r.out, underRange: r.under, outShare: r3(100 * r.out / Math.max(1, r.sessions)),
+  differs: { sessions: r.diff, here: stats(r.diffPairs), before: stats(r.baseDiffPairs), weightHit: r3(100 * r.diffHit / Math.max(1, r.diff)), beforeWeightHit: r3(100 * r.baseDiffHit / Math.max(1, r.diff)) } }]));
+
 const prog = Object.fromEntries(Object.entries(R).map(([k, r]) => [k, { sessions: r.sessions, ups: r.ups, upShare: r3(100 * r.ups / Math.max(1, r.sessions)), meanStepLb: r3(r.stepSum / Math.max(1, r.ups)),
   twoSteps: r.twoSteps, dialled: r.dial, oneSession: r.once, upsDoneAtThatWeight: r.upDone, atPlannedWeight: stats(r.pairs), atNewWeight: stats(r.upPairs) }]));
 const out = { nextSet: Object.fromEntries(Object.entries(NS).map(([k, v]) => [k, stats(v)])),
-  nextSetByRir: Object.fromEntries(Object.entries(nsByRir).map(([b, m]) => [b, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, stats(v)]))])), progression: prog };
+  nextSetByRir: Object.fromEntries(Object.entries(nsByRir).map(([b, m]) => [b, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, stats(v)]))])), progression: prog, weight };
 const o = opt('--out');
 if (o) writeFileSync(o, JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 1));
