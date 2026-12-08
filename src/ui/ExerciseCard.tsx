@@ -33,7 +33,7 @@ import { AchLines } from './AchievementsSheet';
 import { WhyWeightSheet } from './WhyWeight';
 import { useAchLines, useAchOpen } from '../state/useAchievements';
 import { testDue, testWhy } from '../domain/estimators';
-import { clearDraft } from '../state/drafts';
+import { clearDraft, getDraft, saveDraft } from '../state/drafts';
 import { activeProfileDb } from '../db/db';
 import { setPoints } from '../domain/buddies/points';
 import { switchScrolling } from './switchScroll';
@@ -186,12 +186,20 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   // the form for it: the test's weight and reps with Test ticked. Today only: a past day's card is for sets already done.
   const due = hold || date !== realToday ? null : testDue(store.entries, exercise, date, st, training.length ? null : sug);
   const snoozedTest = !!st.testSnoozedUntil && date < st.testSnoozedUntil;
-  const [testing, setTesting] = useState(false);
+  const formKey = `${exercise}@${date}`;
+  // "Set up the test" is kept with the form's draft (owner, 2026-12-07: a test came in untagged): a card taken down and put back
+  // (a swap's or Add exercise's picker, another tab) still has Test ticked, its form untouched or not.
+  const testKey = `${formKey}#test`;
+  const [testing, setTesting] = useState(() => getDraft<boolean>(activeProfileDb(), testKey, date) === true);
   // The test logged (or no longer due): back to the plain form.
   if (testing && (!due || snoozedTest)) setTesting(false);
-  const formKey = `${exercise}@${date}`;
   /** The new-set form starts over, from the test's numbers or back from them: what was typed in it goes. */
-  const setUpTest = (on: boolean) => { clearDraft(activeProfileDb(), formKey); setTesting(on); };
+  const setUpTest = (on: boolean) => {
+    const p = activeProfileDb();
+    clearDraft(p, formKey);
+    if (on) saveDraft(p, testKey, date, true); else clearDraft(p, testKey);
+    setTesting(on);
+  };
   // Its "Test due" pill beside the name (owner, 2026-11-21): a tap brings the note into view, opening the card (or leaving an
   // edit) first where that hides it. A new request each tap.
   const testDueNow = !!due && !snoozedTest;
@@ -217,6 +225,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
     // A time for a late set is on the day being logged to.
     const e = await store.add({ date, exercise, ...rest, gym, ...(at !== undefined && { at: at ? new Date(`${date}T${at}:00`) : null }), target: { weight: sug.weight, reps: aim(counted, sug.weight) ?? sug.reps, sets: sug.sets } });
     if (!e) return false;
+    if (e.flags.includes('test')) clearDraft(activeProfileDb(), testKey); // the test is logged: a re-mounted card is a plain one
     const n = setPoints(e);
     if (n > 0) setRise({ id: e.id, n });
     // A set done just now starts the rest; one entered for an earlier time or day doesn't. Inside a superset with a lift still to
