@@ -7,7 +7,7 @@ import { rng } from './num';
 import { readiness, readinessModel } from './readiness';
 import { shuffleSessions, simulateRecovery } from './recoverySim.sample';
 import {
-  decidedBy, fullSets, MAX_PATTERNS, planWeek, PRIORITY_WEIGHT, ranksAbove, readinessPlanned, readyOnSetGrid, REST_GAIN, searchWeek, sessionOptions, slotVolume, volumeScore,
+  decidedBy, fullSets, MAX_PATTERNS, planWeek, PRIORITY_WEIGHT, ranksAbove, readinessPlanned, readyOnSetGrid, REST_GAIN, searchWeek, sessionOptions, slotVolume, spacingOf, volumeScore,
   type PlanFacts, type PlanInput, type PlanPick, type WeekPlan,
 } from './schedule';
 import { planAims, volumeAdvice } from './volume';
@@ -69,7 +69,10 @@ function brute(f: PlanFacts): { score: PlanPick['score']; mask: number } | null 
       let ready = f.fixed != null ? f.ready(f.fixed, 0) ?? 0 : 0;
       seq.forEach((s, i) => { ready += f.ready(s, free[i]) ?? 0; });
       const availability = [...Array(D).keys()].reduce((a, d) => a + (mask & (1 << d) ? f.avail[d] : 0), 0);
-      const p: PlanPick = { mask, order: [], score: { sessions: T, volume: volumeScore(f, seq), ready, availability } };
+      const ds = [...Array(D).keys()].filter((d) => mask & (1 << d));
+      const gaps = [...(f.prevGap != null && ds.length ? [ds[0] + f.prevGap] : []), ...ds.slice(1).map((d, i) => d - ds[i]), ...(ds.length ? [D - ds[ds.length - 1]] : [])];
+      const spacing = gaps.length ? Math.min(...gaps) * 1000 - gaps.reduce((a, g) => a + g * g, 0) : 0;
+      const p: PlanPick = { mask, order: [], score: { sessions: T, volume: volumeScore(f, seq), ready, availability, spacing } };
       if (!best || ranksAbove(p, { mask: best.mask, order: [], score: best.score })) best = { score: p.score, mask };
     }
   }
@@ -94,15 +97,15 @@ function randomFacts(seed: number): PlanFacts {
     base: Object.fromEntries(SOME.map((m) => [m, Math.round(r.next() * 6)])),
     weight: Object.fromEntries(SOME.map((m) => [m, r.pick([4, 3, 2, 0])])),
     cap: Object.fromEntries(SOME.map((m) => [m, Math.round(r.next() * 20)])),
-    ready: (s, d) => ready[s][d], avail,
+    ready: (s, d) => ready[s][d], avail, prevGap: r.next() < 0.3 ? null : 1 + Math.floor(r.next() * 6),
   };
 }
 
 describe('learn/schedule: the search', () => {
   const cases = Array.from({ length: 400 }, (_, i) => randomFacts(i + 1));
 
-  it('finds the brute force’s best on 400 random weeks (every tier, the order, ties to the earlier day)', () => {
-    let differ = 0, ties = 0, readyDecides = 0, availDecides = 0;
+  it('finds the brute force’s best on 400 random weeks (every tier, the order, spacing, ties to the earlier day)', () => {
+    let differ = 0, ties = 0, readyDecides = 0, availDecides = 0, spaceDecides = 0;
     for (const f of cases) {
       const s = searchWeek(f), b = brute(f)!;
       expect(s.best.score.sessions).toBe(b.score.sessions);
@@ -117,12 +120,13 @@ describe('learn/schedule: the search', () => {
       for (const w of s.bestWith) if (w && w !== s.best) {
         differ++;
         const t = decidedBy(s.best, w);
-        if (t === 'ready') readyDecides++; else if (t === 'availability') availDecides++; else if (t === 'tie') ties++;
+        if (t === 'ready') readyDecides++; else if (t === 'availability') availDecides++; else if (t === 'spacing') spaceDecides++; else if (t === 'tie') ties++;
       }
     }
     expect(readyDecides).toBeGreaterThan(50);
     expect(availDecides).toBeGreaterThan(20);
-    expect(ties).toBeGreaterThan(5);
+    expect(spaceDecides).toBeGreaterThan(5);
+    expect(ties).toBeGreaterThan(2); // spacing now settles most of what the earlier day did
     expect(differ).toBeGreaterThan(200);
   });
 
@@ -243,9 +247,9 @@ describe('learn/schedule: the week', () => {
     // A spare week (7 days for 1 session) still trains today: a tie never rests today.
     expect(trainDays(planWeek(input({ entries: log, today: MON, weeklyGoal: 1 })))).toEqual(['today']);
     expect(readinessPlanned(input({ entries: log, today: MON, weeklyGoal: 1 })).verdict.kind).not.toBe('rest');
-    // No log to learn days from: every day alike, the earliest win.
+    // No log to learn days from: every day alike, the sessions spread (today, then Thu: gaps 3 and 4 to next Monday).
     const fresh = planWeek(input({ entries: [], today: MON, weeklyGoal: 2 }));
-    expect(trainDays(fresh)).toEqual(['today', 'tomorrow']);
+    expect(trainDays(fresh)).toEqual(['today', 'Thu']);
     expect(fresh.evidence.find((e) => e.rule.startsWith('Ties'))).toMatchObject({ kind: 'default', acts: false });
   });
 
@@ -566,4 +570,26 @@ describe('learn/schedule: by the day, never a clock time (owner Q2)', () => {
     expect(strings(outs).length).toBeGreaterThan(5000);
     expect(clockTimes(outs)).toEqual([]);
   }, 60000);
+});
+
+describe('spacing tie-break (owner 2026-12-08: spread the sessions, not front-load them)', () => {
+  const facts = (days: number, sessions: number, prevGap: number | null): PlanFacts => ({
+    days, sessions, forced: 0, vol: [{ Biceps: 3 }], left: [], all: [0], fixed: null, base: {}, weight: { Biceps: 4 }, cap: { Biceps: 20 },
+    ready: () => 100, avail: Array(days).fill(0.5), prevGap,
+  });
+  const trainDays = (mask: number, days: number) => [...Array(days).keys()].filter((d) => mask & (1 << d));
+  it('Tuesday after a Monday session, 2 to go: Wed and Fri, not Tue and Wed', () => {
+    expect(trainDays(searchWeek(facts(6, 2, 1)).best.mask, 6)).toEqual([1, 3]);
+  });
+  it('a fresh week, 3 to go: every other day', () => {
+    expect(trainDays(searchWeek(facts(7, 3, 3)).best.mask, 7)).toEqual([0, 2, 4]);
+  });
+  it('the smallest gap ranks first, then Σ gap²', () => {
+    expect(spacingOf(0b1010, 6, 1)).toBeGreaterThan(spacingOf(0b0011, 6, 1));
+    expect(spacingOf(0b1010, 6, 1)).toBeGreaterThan(spacingOf(0b100001, 6, 1));
+  });
+  it('labels a rest day lost only to spacing as a spare day', () => {
+    const s = searchWeek(facts(6, 2, 1));
+    expect(decidedBy(s.best, s.bestWith[0]!)).toBe('spacing');
+  });
 });

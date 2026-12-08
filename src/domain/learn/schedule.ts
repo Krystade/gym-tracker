@@ -21,7 +21,10 @@ import { planAims, volumeAdvice, type PlanAim } from './volume';
 //      up to the muscle's +20 % aim (learn/volume.planAims). This picks WHICH sessions; recovery never trades volume away.
 //   3. Σ Ready over the sessions (learn/readiness, S2), each on its whole-set grid: which days, and in which order (owner Q3).
 //   4. Availability: Σ over the training days of P(he trains on that weekday) (learn/remind), a tie-break only (owner Q4).
-//   Exact ties: the earlier day (c: the plans tied are equal on every count).
+//   5. Spacing (c, owner 2026-12-08): the sessions spread evenly: the largest smallest gap between training days, counting the
+//      gap since his last session and the gap to next Monday, then the fewest bunched days (Σ gap²). No research favours
+//      clustering or spacing once recovered (Ready already counts recovery); evenly spaced matches how he trains.
+//   Exact ties: the earlier day.
 // Rest is never chosen at the goal's cost: tier 1 fixes how many days train before Ready is looked at, and readiness.verdictOf
 // shows Rest only with a spare day.
 // Today rests for recovery only when waiting gains at least REST_GAIN (one) set at full strength over the week, counted unrounded
@@ -101,8 +104,10 @@ export interface PlanFacts {
   ready(s: number, d: number): number | null;
   /** P(he trains on day d): the tie-break. */
   avail: readonly number[];
+  /** Days since his last session before today (null/absent: none): spacing's first gap. */
+  prevGap?: number | null;
 }
-export interface PlanScore { sessions: number; volume: number; ready: number; availability: number }
+export interface PlanScore { sessions: number; volume: number; ready: number; availability: number; /** Tier 5: higher is more evenly spaced. */ spacing?: number }
 export interface PlanPick {
   /** Training days, a bit per day. */
   mask: number;
@@ -110,7 +115,7 @@ export interface PlanPick {
   order: (number | null)[];
   score: PlanScore;
 }
-export type Tier4 = 'sessions' | 'volume' | 'ready' | 'availability' | 'tie';
+export type Tier4 = 'sessions' | 'volume' | 'ready' | 'availability' | 'spacing' | 'tie';
 export interface PlanSearch {
   best: PlanPick;
   /** Per day, the best plan that trains on it, and the best that rests it (null: none can), for each day's reason. */
@@ -131,6 +136,7 @@ export function decidedBy(a: PlanPick, b: PlanPick): Tier4 {
   if (Math.abs(a.score.volume - b.score.volume) > EPS) return 'volume';
   if (a.score.ready !== b.score.ready) return 'ready';
   if (Math.abs(a.score.availability - b.score.availability) > EPS) return 'availability';
+  if ((a.score.spacing ?? 0) !== (b.score.spacing ?? 0)) return 'spacing';
   return 'tie';
 }
 /** Whether `a` ranks above `b` (lexicographic, then the earlier day). */
@@ -141,6 +147,7 @@ export function ranksAbove(a: PlanPick, b: PlanPick | null): boolean {
     case 'volume': return a.score.volume > b.score.volume;
     case 'ready': return a.score.ready > b.score.ready;
     case 'availability': return a.score.availability > b.score.availability;
+    case 'spacing': return (a.score.spacing ?? 0) > (b.score.spacing ?? 0);
     default: return earlier(a.mask, b.mask);
   }
 }
@@ -178,6 +185,22 @@ export function volumeScore(f: Pick<PlanFacts, 'vol' | 'base' | 'weight' | 'cap'
     if (w > 0) score += w * Math.sqrt(Math.min(v[m] ?? 0, f.cap[m] ?? 0));
   }
   return score;
+}
+
+/**
+ * Tier 5 (c): how evenly a pattern spaces its training days: the smallest gap first (days between sessions, the one since his
+ * last session before today and the one to next Monday included), then the fewest bunched days (Σ gap², smaller better).
+ */
+export function spacingOf(mask: number, days: number, prevGap?: number | null): number {
+  const ds: number[] = [];
+  for (let d = 0; d < days; d++) if (mask & (1 << d)) ds.push(d);
+  if (!ds.length) return 0;
+  const gaps: number[] = [];
+  if (prevGap != null) gaps.push(ds[0] + prevGap);
+  for (let i = 1; i < ds.length; i++) gaps.push(ds[i] - ds[i - 1]);
+  gaps.push(days - ds[ds.length - 1]);
+  const min = Math.min(...gaps), sq = gaps.reduce((a, g) => a + g * g, 0);
+  return min * 1000 - sq;
 }
 
 /** Every pattern scored (see the header); the best, and the best that trains on each day. */
@@ -226,7 +249,7 @@ export function searchWeek(f: PlanFacts): PlanSearch {
         at += n;
       }
       const availability = [...Array(D).keys()].reduce((a, d) => a + (mask & (1 << d) ? f.avail[d] : 0), 0);
-      const p: PlanPick = { mask, order, score: { sessions: T, volume: o.volume, ready: sum, availability } };
+      const p: PlanPick = { mask, order, score: { sessions: T, volume: o.volume, ready: sum, availability, spacing: spacingOf(mask, D, f.prevGap) } };
       if (!pick || p.score.ready > pick.score.ready) pick = p;
     }
     if (!pick) continue;
@@ -426,7 +449,7 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
   avail[0] = 1;
 
   const facts: PlanFacts = {
-    days: D, sessions: T, forced, vol, left, all, fixed, base, weight, cap, avail,
+    days: D, sessions: T, forced, vol, left, all, fixed, base, weight, cap, avail, prevGap: sinceLast,
     ready: (s, d) => readyOnSetGrid(srOf(s, d)),
   };
   const search = searchWeek(facts);
@@ -508,7 +531,7 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
       acts: (best.mask & 1) !== 0 && !forced && search.bestWithout[0] != null && decidedBy(best, search.bestWithout[0]) === 'availability',
     },
     { rule: 'Days differ by whole sets', kind: 'default', method: 'Ready compared on each session’s set grid: a day a fraction of a set fresher shows the same “N of M sets at full strength”, and counts as equal', acts: false },
-    { rule: 'Exact ties: the earlier day', kind: 'default', method: 'the plans it picks between are equal on every count', acts: false },
+    { rule: 'Ties: sessions spread evenly, then the earlier day', kind: 'default', method: 'the plans it picks between are equal on every count', acts: false },
     { rule: 'Pain risk as of today on every day', kind: 'default', method: 'the week adds no pain evidence; its fade is evidence ageing, not healing', acts: false },
     { rule: 'A planned session leaves no deficit by the next day', kind: 'research', cite: 'Raastad & Hallén 2000; Morán-Navarro 2017 (short of failure: back within 3–6 h); Robinson 2024 (your habit, 2 in reserve)', acts: false },
     { rule: `A layoff of ${BREAK_DAYS}+ days: today trains`, kind: 'research', cite: 'Coleman 2024 (a week off cost no muscle); Rogerson 2024; Bell 2025', acts: layoff && T > 0 && !trained },
