@@ -15,7 +15,7 @@ describe('testResult', () => {
     const t = s('2026-11-08', 35, 7, { flags: ['test'], rir: 0 }); // 35 × 7: 43.2 lb
     const r = testResult([...before, t], t, st)!;
     expect(r).toEqual({ lift: 'Incline DB Curl', points: 1, e1rm: 43, was: 40, next: '30 × 8+' }); // 43 lb's weight for 12 reps, in 5 lb steps
-    expect(testBannerText(r)).toEqual({ big: '+1', title: 'Test done · Incline DB Curl', detail: 'e1RM 43 lb (was 40) · next time 30 × 8+' });
+    expect(testBannerText(r)).toEqual({ big: '+3', tone: 'up', title: 'Test done · Incline DB Curl', detail: 'e1RM 43 lb (was 40) · next time 30 × 8+' });
   });
   it('counts reps in reserve in the reading', () => {
     const t = s('2026-11-08', 30, 8, { flags: ['test'], rir: 2 }); // 30 × 10
@@ -38,7 +38,16 @@ describe('testResult', () => {
     const r = testResult([t], t, { ...defaultSettings('Pull-up') })!;
     expect(r.e1rm).toBeNull();
     expect(testBannerText(r).detail).not.toMatch(/e1RM/);
-    expect(testBannerText({ ...r, points: 0 }).big).toBeNull();
+    expect(testBannerText(r).big).toBeNull();
+  });
+});
+
+describe('testBannerText', () => {
+  const r = { lift: 'X', points: 1, e1rm: 208, was: 209, next: null };
+  it('shows the e1RM change, down and level too, and nothing without a reading before', () => {
+    expect(testBannerText(r)).toMatchObject({ big: '−1', tone: 'down' });
+    expect(testBannerText({ ...r, was: 208 })).toMatchObject({ big: '=', tone: 'same' });
+    expect(testBannerText({ ...r, was: null })).toMatchObject({ big: null, tone: null });
   });
 });
 

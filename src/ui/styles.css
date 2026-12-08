@@ -147,6 +147,7 @@ button + p, .form-actions + p, .photo-add + p, p.warn { margin-top: 10px; }
 .test-banner button.tb-body:active:not(:disabled) { transform: none; filter: none; }
 .test-banner:has(button.tb-body:active) { filter: brightness(1.12); }
 .tb-big { flex: none; font-size: 26px; line-height: 30px; font-weight: 800; color: var(--ok); font-variant-numeric: tabular-nums; }
+.tb-big.down, .tb-big.same { color: var(--muted); }
 .tb-words { flex: 1; display: grid; min-width: 0; font-size: var(--fs-body); line-height: 22px; }
 .tb-words b { font-weight: 700; overflow-wrap: anywhere; }
 .tb-detail { color: var(--text-2); font-size: var(--fs-sub); line-height: 20px; font-weight: 400; overflow-wrap: anywhere; }

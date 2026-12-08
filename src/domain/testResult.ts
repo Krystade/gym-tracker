@@ -37,11 +37,15 @@ export function testResult(entries: SetEntry[], set: SetEntry, st: ExerciseSetti
   };
 }
 
-/** The banner's words: the big "+N" (none without points), its title, and the line under it. */
-export function testBannerText(r: TestResult): { big: string | null; title: string; detail: string } {
+/** The banner's words: the big change in e1RM against the recent best ("+3", "−1", "="; none without both readings, as the mockup's
+ * "+3" beside "e1RM 43 lb (was 40)"), its tone (up / down / same), its title, and the line under it. */
+export function testBannerText(r: TestResult): { big: string | null; tone: 'up' | 'down' | 'same' | null; title: string; detail: string } {
   const parts = [
     ...(r.e1rm != null ? [`e1RM ${r.e1rm} lb${r.was != null ? ` (was ${r.was})` : ''}`] : []),
     ...(r.next ? [`next time ${r.next}`] : []),
   ];
-  return { big: r.points > 0 ? `+${r.points}` : null, title: `Test done · ${r.lift}`, detail: parts.join(' · ') };
+  const d = r.e1rm != null && r.was != null ? r.e1rm - r.was : null;
+  const big = d == null ? null : d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '=';
+  const tone = d == null ? null : d > 0 ? 'up' : d < 0 ? 'down' : 'same';
+  return { big, tone, title: `Test done · ${r.lift}`, detail: parts.join(' · ') };
 }

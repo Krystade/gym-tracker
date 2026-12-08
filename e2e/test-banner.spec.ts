@@ -25,6 +25,7 @@ async function benchCard(page: Page) {
   return page.locator('[data-card="bench press"]');
 }
 /** Logs the card's test as set up; what the banner should then say: the test's e1RM (Epley) against the recent best, 165 × 8. */
+let lastBig = '';
 async function logTest(page: Page) {
   const card = page.locator('[data-card="bench press"]');
   const prompt = card.getByRole('group', { name: 'Time for a test' });
@@ -32,7 +33,9 @@ async function logTest(page: Page) {
   const lb = Number(await card.getByRole('textbox', { name: 'Weight' }).inputValue());
   const reps = Number(await card.getByRole('textbox', { name: 'Reps' }).inputValue());
   await card.getByRole('button', { name: /^Add set/ }).click();
-  return `e1RM ${Math.round(lb * (1 + reps / 30))} lb (was ${Math.round(165 * (1 + 8 / 30))}) · next time `;
+  const now = Math.round(lb * (1 + reps / 30)), was = Math.round(165 * (1 + 8 / 30)), d = now - was;
+  lastBig = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '=';
+  return `e1RM ${now} lb (was ${was}) · next time `;
 }
 const banner = (page: Page) => page.locator('.test-banner');
 
@@ -52,7 +55,7 @@ test('a test set brings up its result at the top; it goes by itself after about 
   const detail = await logTest(page);
   const b = banner(page);
   await expect(b).toBeVisible();
-  await expect(b.locator('.tb-big')).toHaveText('+1');
+  await expect(b.locator('.tb-big')).toHaveText(lastBig); // the e1RM change, as the mockup's +3
   await expect(b.locator('b')).toHaveText('Test done · Bench Press');
   await expect(b.locator('.tb-detail')).toHaveText(new RegExp(`^${detail.replace(/[()]/g, '\\$&')}\\d+ × \\d+\\+?$`)); // today's plain set counts toward next time too
   // At the top, under the notch, and no taller than itself: what's under the rest of the screen still takes taps.

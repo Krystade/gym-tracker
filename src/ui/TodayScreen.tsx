@@ -183,6 +183,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   const offerDeload = sys?.verdict === 'deload' && !deloadSnoozed(owner, today);
   // `extra` is the day's card order: logging a set must not move an added card. Lifts logged elsewhere come first.
   // Planned lifts keep the plan's order, whichever was opened first.
+  const lifting = store.entries.some((e) => e.date === today);
   const cards = inPlanOrder([...logged.filter((l) => !extra.some((x) => sameExercise(l, x))), ...extra], programs.program && plan ? plannedNames(programs.program, plan) : []);
   // Record the day once a working set is logged, so rotation and adherence don't depend on tapping the plan.
   // Only today: looking back at an older day must not record it and move today's rotation.
@@ -547,7 +548,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       {date !== today && <><WeighIn body={body} date={date} /><Energy body={body} date={date} /><CycleRow date={date} /></>}
       {/* The daily spin (owner 2026-12-07, mock A's place): above the plan and the lift cards, the wheel until it's spun, then one
           slim row for the rest of the day. */}
-      {date === today && spin && <DailySpin entries={store.entries} profile={profile} today={today} spins={spin.spins} seedKey={spin.key} onSpin={spin.onSpin} />}
+      {date === today && spin && !lifting && <DailySpin entries={store.entries} profile={profile} today={today} spins={spin.spins} seedKey={spin.key} onSpin={spin.onSpin} />}
       {/* IA A1 (owner, 2026-10-21): the plan straight under Ready and the ping, so its first lift and target are on the first screen;
           the summary takes its place once every planned set is done. The other cards come after it. */}
       {summary && (
@@ -589,6 +590,8 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
         partnerReady={!!switchTo?.partner && sameExercise(switchTo.to, n) && !store.entries.some((e) => e.date === date && sameExercise(e.exercise, n) && doneAt(e) >= switchTo.partner!)} aside={asideFor(n)} restDelta={restDelta} light={!!light}
         completesPlan={completesPlan} onPlanDone={onPlanDone} onTouch={() => touch(n)}
         onLiftAfter={(after) => onLift({ exercise: n, entries: after, date, planned: (ex) => plannedSets(programs.program, plan, ex), lifts: cards, touched: (l) => touched.current.get(l.toLowerCase()) })} /></SwipeRemove>)}
+      {/* Once a set is in today, the spin goes under the lifts: the card you're logging on keeps the first screen (setform). */}
+      {date === today && spin && lifting && <DailySpin entries={store.entries} profile={profile} today={today} spins={spin.spins} seedKey={spin.key} onSpin={spin.onSpin} />}
       {removed && (
         <p className="remove-toast" role="status"><span>{removed.name} removed from today{removed.sets.length > 0 && ` · ${plural(removed.sets.length, 'set')} deleted`}</span>
           <button type="button" className="mini" onClick={() => void undoRemove()}>Undo</button></p>

@@ -40,7 +40,7 @@ function Banner({ r }: { r: TestResult }) {
   const t = testBannerText(r);
   const body = (
     <>
-      {t.big && <span className="tb-big" aria-label={`${t.big} ${t.big === '+1' ? 'point' : 'points'}`}>{t.big}</span>}
+      {t.big && <span className={`tb-big ${t.tone}`} aria-label={t.tone === 'same' ? 'e1RM unchanged' : `e1RM ${t.tone === 'up' ? 'up' : 'down'} ${t.big.slice(1)} lb`}>{t.big}</span>}
       <span className="tb-words">
         <b>{t.title}</b>
         {t.detail && <span className="tb-detail">{t.detail}</span>}
