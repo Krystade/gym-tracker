@@ -2,7 +2,7 @@
  * Keeps the fixed chrome (status backdrop, tab bar, the sheets docked on it) on the part of the screen you can see.
  *
  * iOS 26 (Safari and Home Screen apps alike) can leave the visual viewport offset from the layout viewport after a
- * keyboard or picker closes: visualViewport.offsetTop stays above 0 and its height short of innerHeight, and nothing
+ * keyboard or picker closes: visualViewport.offsetTop stays above 0 and its height short of the layout's, and nothing
  * fires to say so. Fixed elements are laid out against the layout viewport, so the tab bar ends up partway up the
  * screen with the page showing below it, and the status backdrop slides off the top with the page drawn under the
  * clock. Apple's thread: https://developer.apple.com/forums/thread/800125 (FB19889436).
@@ -45,6 +45,12 @@ const LINGER_MS = 5000;
 const ANY_FIELD = 'input, select, textarea, [contenteditable]';
 /** How long after a finger lifts (or the fling's last scroll) the page can still be bouncing. */
 const FLING_MS = 700;
+/**
+ * The layout viewport's height, the box the fixed chrome is laid out in. Not innerHeight: iOS 26 shrinks innerHeight with the
+ * visual viewport while a keyboard is up (owner's 13 mini, 2026-12-07: inner 434, visualViewport 434, clientHeight 762), so
+ * measured against it a keyboard took no room, and a thread's message box stayed behind the keyboard.
+ */
+const layoutHeight = () => document.documentElement.clientHeight || innerHeight;
 let kick: (() => void) | null = null;
 /** Look at the screen again now and for a few seconds (a notification tap's screen just came up). */
 export const repinChrome = () => kick?.();
@@ -64,20 +70,21 @@ export function pinChromeToVisualViewport(root: HTMLElement = document.documentE
   const above = () => scrollY < 0 || vv.offsetTop < 0 || vv.pageTop < 0;
   // Past the end at the full height: a bounce while a finger is down or its fling runs; without one, a stuck screen.
   const bouncing = () => (touching || Date.now() < flingUntil)
-    && vv.offsetTop > 0 && vv.height >= innerHeight - 1 && vv.pageTop + vv.height > (document.scrollingElement ?? document.documentElement).scrollHeight + 1;
+    && vv.offsetTop > 0 && vv.height >= layoutHeight() - 1 && vv.pageTop + vv.height > (document.scrollingElement ?? document.documentElement).scrollHeight + 1;
   const update = () => {
     const active = document.activeElement;
     const field = (active?.matches(FIELD) ?? false) && active !== picked;
     // A keyboard or picker takes a fifth of the screen or more; the stuck gap left behind is far smaller. Short by that much
     // with no field to raise one, it's no keyboard and no stuck screen: a viewport iOS forgot to give back.
-    const short = vv.height < innerHeight * 0.8;
+    const H = layoutHeight();
+    const short = vv.height < H * 0.8;
     const inputUp = field && short;
     const pinch = Math.abs(vv.scale - 1) > 0.01; // zoomed in by hand: the chrome is meant to stay put then
     if (!short && !pinch && bouncing()) return; // the bounce settles with a scroll event, and the poll looks again
     const still = short || pinch || above();
     const top = still ? 0 : vv.offsetTop;
-    const bottom = still ? 0 : innerHeight - (vv.offsetTop + vv.height);
-    const kb = inputUp && !pinch ? Math.max(0, innerHeight - (vv.offsetTop + vv.height)) : 0;
+    const bottom = still ? 0 : H - (vv.offsetTop + vv.height);
+    const kb = inputUp && !pinch ? Math.max(0, H - (vv.offsetTop + vv.height)) : 0;
     const kbTop = inputUp && !pinch ? Math.max(0, vv.offsetTop) : 0;
     const next = `${Math.round(top)}px ${Math.round(bottom)}px ${Math.round(kb)}px ${Math.round(kbTop)}px`;
     if (next === last) return; // runs on every scroll: no style change unless the gap moved

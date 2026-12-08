@@ -20,15 +20,22 @@ async function notched(page: Page) {
   });
 }
 
-/** window.visualViewport replaced before the app loads; window.__vv(patch, fire) moves it, firing resize or not. */
+/**
+ * window.visualViewport replaced before the app loads; window.__vv(patch, fire) moves it, firing resize or not. `inner: true`
+ * shrinks innerHeight with it, as iOS 26 does while a keyboard is up (owner's 13 mini, 2026-12-07: inner 434, visualViewport
+ * 434, documentElement.clientHeight 762); the layout viewport, and so clientHeight, keeps its height.
+ */
 async function fakeViewport(page: Page) {
   await page.addInitScript(() => {
-    const st: { offsetTop: number; height: number | null; scale: number } = { offsetTop: 0, height: null, scale: 1 };
+    const st: { offsetTop: number; height: number | null; scale: number; inner: boolean } = { offsetTop: 0, height: null, scale: 1, inner: false };
+    const full = Object.getOwnPropertyDescriptor(window, 'innerHeight')?.get ?? Object.getOwnPropertyDescriptor(Window.prototype, 'innerHeight')?.get;
+    const innerOf = () => (full ? full.call(window) as number : document.documentElement.clientHeight);
+    Object.defineProperty(window, 'innerHeight', { get: () => (st.inner && st.height != null ? st.height : innerOf()), configurable: true });
     const vv = new EventTarget();
     const get = (f: () => number) => ({ get: f, configurable: true });
     Object.defineProperties(vv, {
       offsetTop: get(() => st.offsetTop), offsetLeft: get(() => 0), pageTop: get(() => scrollY + st.offsetTop), pageLeft: get(() => scrollX),
-      height: get(() => st.height ?? innerHeight), width: get(() => innerWidth), scale: get(() => st.scale),
+      height: get(() => st.height ?? innerOf()), width: get(() => innerWidth), scale: get(() => st.scale),
     });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     (window as unknown as { __vv: (p: Partial<typeof st>, fire?: boolean) => void }).__vv = (p, fire = true) => {
@@ -37,7 +44,7 @@ async function fakeViewport(page: Page) {
     };
   });
 }
-const vv = (page: Page, patch: { offsetTop?: number; height?: number | null }, fire = true) =>
+const vv = (page: Page, patch: { offsetTop?: number; height?: number | null; inner?: boolean }, fire = true) =>
   page.evaluate(([p, f]) => (window as unknown as { __vv: (p: object, f: boolean) => void }).__vv(p, f), [patch, fire] as const);
 const box = (page: Page, sel: string) => page.evaluate((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }, sel);
 
@@ -454,6 +461,46 @@ test('a sheet with a field rides above the keyboard: the thread’s message box 
   await field.blur();
   await vv(pa, { offsetTop: 0, height: null });
   await expect.poll(() => bottomOf(sheet)).toBe(H);
+  await Promise.all([pa.context().close(), pb.context().close()]);
+});
+
+// Owner's 13 mini, 2026-12-07, on iOS 26: the same thread, typing, and again only the bubbles above the keyboard, the message
+// box under it. iOS 26 shrinks innerHeight with the visual viewport while the keyboard is up, so the pin, measuring the keyboard
+// against innerHeight, found none. The sheet is fixed in the layout viewport, which keeps its height: measured against that.
+// Both ways the phone shows it: the screen left at the top of the layout (the page locked under the sheet), and panned down it
+// by the keyboard's height (the board's log of the same phone: offsetTop 328).
+test('iOS 26, innerHeight short with the keyboard: the thread’s message box still rides above it', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = async () => { const p = await (await browser.newContext()).newPage(); await fakeViewport(p); return p; };
+  const [pa, pb] = await Promise.all([ctx(), ctx()]);
+  const [a, b] = await Promise.all([claimed(pa), claimed(pb)]);
+  const H = 812, KB = 328;
+  await sendRequest(pb, a.name);
+  await pa.reload();
+  await goto(pa, 'Friends');
+  await pa.getByRole('region', { name: 'Friends', exact: true }).getByRole('region', { name: 'Requests' }).getByRole('button', { name: 'Accept' }).click();
+  await expect(pa.getByRole('region', { name: 'Friends', exact: true }).getByRole('status')).toHaveText(`You and @${b.name} are now friends.`);
+  await pa.getByRole('region', { name: 'Crew' }).getByTestId(`crew-${b.name}`).getByRole('button', { name: `Message @${b.name}` }).click();
+  const sheet = pa.getByRole('dialog', { name: `Messages with @${b.name}` });
+  const field = sheet.getByRole('textbox', { name: `Message @${b.name}` });
+  const rect = (l: typeof field) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+  await expect.poll(() => rect(sheet).then((r) => r.bottom)).toBe(H);
+  await field.focus();
+  for (const offsetTop of [0, KB]) {
+    await vv(pa, { offsetTop, height: H - KB, inner: true });
+    expect(await pa.evaluate(() => [innerHeight, document.documentElement.clientHeight]), 'iOS 26: innerHeight short, the layout not').toEqual([H - KB, H]);
+    // The whole box on the visible part of the screen, under the sheet's top, which is on it too.
+    await expect.poll(() => rect(field).then((r) => r.bottom), `the box above the keyboard, screen at ${offsetTop}`).toBeLessThanOrEqual(offsetTop + H - KB);
+    const [s, f] = await Promise.all([rect(sheet), rect(field)]);
+    expect(f.top, 'the box on the screen').toBeGreaterThanOrEqual(offsetTop);
+    expect(s.top, 'the sheet’s top on the screen').toBeGreaterThanOrEqual(offsetTop);
+    expect(s.bottom, 'the sheet’s foot on the keyboard').toBe(offsetTop + H - KB);
+  }
+  await pa.screenshot({ path: 'test-results/viewport-thread-keyboard-ios26.png' });
+  // The keyboard goes: everything back on the bottom edge.
+  await field.blur();
+  await vv(pa, { offsetTop: 0, height: null, inner: false });
+  await expect.poll(() => rect(sheet).then((r) => r.bottom)).toBe(H);
   await Promise.all([pa.context().close(), pb.context().close()]);
 });
 
