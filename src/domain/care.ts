@@ -8,6 +8,7 @@ import { muscleVector, MUSCLES } from './muscles';
 import type { Slot } from './program';
 import { exerciseNames, liftSets, sameExercise } from './stats';
 import { hurts, type Flag, type Region, type SetEntry, type Severity } from './types';
+import { dedupeVariations, liftDone, sameVariation } from './variation';
 
 // Not medical advice: these helpers record and surface patterns; they never diagnose.
 
@@ -87,13 +88,19 @@ function muscleWhy(from: string, to: string): string {
   return extra ? `${works} + more ${extra.toLowerCase()}` : works;
 }
 
-/** Same-muscle alternatives, ranked by similarity, pushed down if they hurt recently or load a region that did. */
-export function swapSuggestions(exercise: string, entries: SetEntry[], today: string, limit = 5, available?: Set<string>): Suggestion[] {
+/**
+ * Same-muscle alternatives, ranked by similarity, pushed down if they hurt recently or load a region that did. `session`: the
+ * day's other lifts (its plan and what's logged): none of them, nor another variation of one, is offered (owner, 2026-12-07), and
+ * of an exercise's variations only the one done last is (variation.ts).
+ */
+export function swapSuggestions(exercise: string, entries: SetEntry[], today: string, limit = 5, available?: Set<string>, session: readonly string[] = []): Suggestion[] {
   // A cardio slot swaps to another machine this gym has.
   if (isCardio(exercise)) return CARDIO_NAMES.filter((n) => !sameExercise(n, exercise) && (!available || available.has(n))).map((name) => ({ name, score: 1, why: 'cardio machine' })).slice(0, limit);
   const pain = recentPain(entries, today);
   const logged = exerciseNames(entries);
-  const pool = [...logged, ...PROGRAM_LIFTS.filter((c) => !logged.some((l) => sameExercise(l, c)))].filter((n) => !sameExercise(n, exercise) && (!available || available.has(n)));
+  const others = session.filter((n) => !sameExercise(n, exercise));
+  const taken = (n: string) => others.some((o) => sameExercise(o, n) || sameVariation(o, n));
+  const pool = [...logged, ...PROGRAM_LIFTS.filter((c) => !logged.some((l) => sameExercise(l, c)))].filter((n) => !sameExercise(n, exercise) && (!available || available.has(n)) && !taken(n));
   const out: Suggestion[] = [];
   for (const name of pool) {
     const sim = similarity(exercise, name);
@@ -111,7 +118,8 @@ export function swapSuggestions(exercise: string, entries: SetEntry[], today: st
     if (logged.includes(name)) { score += 0.05; why.push('you’ve done it'); }
     out.push({ name, score, why: why.join(' · ') });
   }
-  return out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+  out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return dedupeVariations(out, (x) => x.name, liftDone(entries)).slice(0, limit);
 }
 
 /** The worst severity on these sets, a tingle (0) counted (owner, 2026-11-22: "worst" left a tingle out); null: none logged one. */

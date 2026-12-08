@@ -20,6 +20,7 @@ import { isProgressionSet, isWorking, type ExerciseSettings } from './progressio
 import { renameInProgram } from './rename';
 import { e1rm, exerciseNames, sameExercise, sessionsFor, learnable } from './stats';
 import type { SetEntry } from './types';
+import { variationIn } from './variation';
 
 // Rotating a plateaued lift to another variation of the same movement (round 13). Six movement patterns, a few variations
 // each: keep a variation while it progresses; once it has stalled for a couple of weeks, move to the next one in the same
@@ -192,7 +193,7 @@ export const sore = (entries: SetEntry[], n: string, today: string): boolean =>
 
 /**
  * The next variation for a lift: same pattern, same bias when the gym has one (a lats-led pull to a lats-led pull, a chin-up
- * to a close-grip pulldown; else the closest muscle profile, which keeps the main muscle where the pattern can), one this gym can do, not already in the program, not sore (see `sore`). The rotation is the lift plus the two others you
+ * to a close-grip pulldown; else the closest muscle profile, which keeps the main muscle where the pattern can), one this gym can do, not already in the program, not another variation (variation.ts) of a lift on the lift's days, not sore (see `sore`). The rotation is the lift plus the two others you
  * trained most recently, topped up with ones you haven't (closest muscles, then the pattern's order); the next is the one of
  * those trained longest ago, never trained first. So it goes A → B → C and back to A.
  */
@@ -202,11 +203,14 @@ export function nextVariation(entries: SetEntry[], lift: string, today: string, 
   if (!pattern) return null;
   const ok = ctx.available ? new Set([...ctx.available].map(key)) : null;
   const programmed = new Set((ctx.program?.days ?? []).flatMap((d) => d.slots.map((s) => key(s.exercise))));
+  // The other lifts on the lift's days: another variation of one of them would be that exercise twice on the day (owner, 2026-12-07).
+  const sameDay = (ctx.program?.days ?? []).filter((d) => d.slots.some((s) => key(s.exercise) === key(lift)))
+    .flatMap((d) => d.slots.map((s) => s.exercise)).filter((x) => key(x) !== key(lift));
   const pool: string[] = [];
   for (const n of [...VARIATIONS[pattern], ...exerciseNames(entries), ...(ctx.include ?? [])]) {
     const k = key(n);
     if (k === key(lift) || pool.some((x) => key(x) === k) || patternOf(n) !== pattern) continue;
-    if ((ok && !ok.has(k)) || programmed.has(k) || sore(entries, n, today)) continue;
+    if ((ok && !ok.has(k)) || programmed.has(k) || variationIn(n, sameDay) || sore(entries, n, today)) continue;
     pool.push(n);
   }
   const bias = biasOf(lift).join();

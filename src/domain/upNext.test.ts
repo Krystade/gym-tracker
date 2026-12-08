@@ -132,3 +132,20 @@ describe('the lift he is on', () => {
     expect(upNext({ exercise: 'Supported Leg Raise', entries: two, date: D, planned, left: [], on: 'DB Curl' })).toBe('Supported Leg Raise · set 3 next');
   });
 });
+
+// Owner, 2026-12-07: another variation of a lift done today is never next (domain/variation). Generic names only.
+describe('upNext and variations', () => {
+  it('passes over a planned lift that is another variation of one done today; a similar-sounding other lift is next', () => {
+    const entries = [...sets('Seated Cable Crunch', 3), ...sets('Bench Press', 3)];
+    const planned = plan({ 'Bench Press': 3, 'Cable Crunch': 3, 'Decline Crunch': 3 });
+    expect(upNext({ exercise: 'Bench Press', entries, date: D, planned, left: ['Bench Press', 'Cable Crunch', 'Decline Crunch'] })).toBe('Next: Decline Crunch');
+    // Without the seated one done, the plan's own order stands.
+    expect(upNext({ exercise: 'Bench Press', entries: sets('Bench Press', 3), date: D, planned, left: ['Bench Press', 'Cable Crunch', 'Decline Crunch'] })).toBe('Next: Cable Crunch');
+  });
+  it('a plan holding two variations: the second never follows the first', () => {
+    const planned = plan({ 'Cable Crunch': 3, 'Standing Cable Crunch': 3, 'Decline Crunch': 3 });
+    expect(upNext({ exercise: 'Cable Crunch', entries: sets('Cable Crunch', 3), date: D, planned, left: ['Cable Crunch', 'Standing Cable Crunch', 'Decline Crunch'] }))
+      .toBe('Next: Decline Crunch');
+    expect(upNext({ exercise: 'Cable Crunch', entries: sets('Cable Crunch', 3), date: D, planned, left: ['Cable Crunch', 'Standing Cable Crunch'] })).toBe(PLAN_DONE);
+  });
+});

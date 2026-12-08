@@ -541,3 +541,31 @@ describe('the floor (owner, 2026-11-22): a muscle at 0 of its minimum gets a pai
   });
 });
 
+// Owner, 2026-12-07: one variation of an exercise a day (domain/variation). Generic names only.
+describe('one variation of an exercise a plan day', () => {
+  // Cable Crunch logged most, Seated Cable Crunch (the same exercise, seated) done last, Decline Crunch (another exercise) least.
+  const sets = (date: string, ex: string, n: number) => Array.from({ length: n }, () => s(date, ex));
+  const hist = [...sets('2026-08-01', 'Cable Crunch', 5), ...sets('2026-08-08', 'Cable Crunch', 5), ...sets('2026-09-20', 'Seated Cable Crunch', 8),
+    ...sets('2026-09-10', 'Decline Crunch', 6)];
+  const abs = withTiers({ Abs: 1 }, 4);
+  const lifts = (p: Program, d: number) => Object.fromEntries(p.days[d].slots.filter((x) => x.minutes == null).map((x) => [x.exercise, x.sets]));
+  it('the builder: a day holds the variation done last, never a second one; a similar-sounding other lift still comes in', () => {
+    // A day of 8 abs sets needs two lifts (4 a lift at most): by use, Cable Crunch then Seated Cable Crunch, the same exercise.
+    const p = buildProgram(abs, hist, { days: 1, perSession: 8 }, NOW);
+    expect(lifts(p, 0)).toEqual({ 'Seated Cable Crunch': 4, 'Decline Crunch': 4 });
+  });
+  it('the builder: different variations may still go on different days, never two on one', () => {
+    const p = buildProgram(abs, hist, { days: 3, perSession: 8 }, NOW);
+    for (const d of [0, 1, 2]) {
+      const names = Object.keys(lifts(p, d));
+      expect(names.filter((n) => n.endsWith('Cable Crunch')).length, `Day ${d}: ${names.join(', ')}`).toBeLessThanOrEqual(1);
+    }
+    expect(p.days.flatMap((d) => d.slots.map((x) => x.exercise))).toContain('Decline Crunch');
+  });
+  it('the builder: a variation on another day counts as that lift there, so the next day takes another lift he knows', () => {
+    // Day A leads with the seated crunch; Day B goes to Decline Crunch, not to the older Cable Crunch as a "lift no other day uses".
+    const p = buildProgram(abs, hist, { days: 2, perSession: 4 }, NOW);
+    expect([lifts(p, 0), lifts(p, 1)]).toEqual([{ 'Seated Cable Crunch': 4 }, { 'Decline Crunch': 4 }]);
+  });
+});
+

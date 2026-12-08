@@ -479,7 +479,10 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   }
   if (picking) return <ExercisePicker recent={exerciseNames(store.entries)} gym={gyms.active} onCancel={() => setPicking(false)}
     onPick={(n) => { goTo(n); setPicking(false); }} />;
-  if (swapFor && plan) return <ExercisePicker recent={exerciseNames(store.entries)} gym={gyms.active} title={`Swap ${swapFor}`} suggested={swapSuggestions(swapFor, store.entries, date, 5, available)} onCancel={() => setSwapFor(null)}
+  // The day's other lifts (planned and logged): a swap never suggests one of them or another variation of one.
+  const swapSession = swapFor && plan ? [...(programs.program ? planSlots(programs.program, plan).map((s) => s.exercise) : []), ...logged]
+    .filter((n) => !sameExercise(n, plan.swaps[swapFor] ?? swapFor)) : [];
+  if (swapFor && plan) return <ExercisePicker recent={exerciseNames(store.entries)} gym={gyms.active} title={`Swap ${swapFor}`} suggested={swapSuggestions(swapFor, store.entries, date, 5, available, swapSession)} onCancel={() => setSwapFor(null)}
     onPick={(n) => {
       void programs.savePlan({ ...plan, swaps: { ...plan.swaps, [swapFor]: n } });
       // The replaced lift's card goes with it while nothing is logged on it today (a logged lift's card stays: it's in the log).

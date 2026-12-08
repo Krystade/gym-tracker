@@ -9,6 +9,7 @@ import { PROGRAM_LIFTS } from './catalog';
 import { CARDIO_TARGETS, cardioSlots, cardioTierOf, pickMachine, weeklyCardioMinutes } from './cardio';
 import { weekStart } from './analytics';
 import { perSessionForMinutes } from './timing';
+import { groupVariations, liftDone, preferVariations, variationIn } from './variation';
 
 /** `minutes`: a cardio slot (one bout of that long on `exercise`, a machine); its `sets` is 1 and the rep range is unused. */
 export interface Slot { exercise: string; sets: number; repMin: number; repMax: number; minutes?: number }
@@ -156,7 +157,9 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const achieved = zero();
   const weekly = new Map<string, number>();
   const saturated = new Set<Muscle>(); // no lift left with room this week
-  const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => [m, candidates(m, entries, today, ctx)]));
+  // Of an exercise's variations (variation.ts), the one he did last comes first in each list, so it's the one a day takes.
+  const lastDone = liftDone(entries);
+  const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => [m, preferVariations(candidates(m, entries, today, ctx), (x) => x, lastDone)]));
   const missing = MUSCLES.filter((m) => !cands.get(m)!.length && goalFor(m)[0] > 0);
   for (const m of missing) saturated.add(m);
   // Worth a warning only for priority 1–2: a gym that can't train a priority 3–4 muscle is no news.
@@ -182,9 +185,11 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const isKnown = (ex: string) => known.has(liftKey(ex));
   // The lift for muscle m on day d, best candidate first within each step: a lift you know that no other day uses,
   // then a lift you know (repeated), then a new one no other day uses, then any with room. Varied days, familiar lifts.
+  // One variation of an exercise a day (owner, 2026-12-07): never another variation of a lift the day has, and a variation of
+  // a lift on another day counts as that lift there.
   const pick = (m: Muscle, d: number): string | undefined => {
-    const cs = cands.get(m)!.filter((c) => room(c, d));
-    const elsewhere = (c: string) => perDay.some((x, i) => i !== d && x.has(c));
+    const cs = cands.get(m)!.filter((c) => room(c, d) && !variationIn(c, perDay[d].keys()));
+    const elsewhere = (c: string) => perDay.some((x, i) => i !== d && (x.has(c) || !!variationIn(c, x.keys())));
     return cs.find((c) => isKnown(c) && !elsewhere(c)) ?? cs.find(isKnown) ?? cs.find((c) => !elsewhere(c)) ?? cs[0];
   };
   for (let pairs = days * Math.floor(perSession / UNIT); pairs > 0; pairs--) {
@@ -363,7 +368,8 @@ const PAIN_DAYS = 120;
  * The lifts a Flex day rotates through for a muscle (round 69, owner): the ones he has done for it (trained directly) in the last
  * ROTATION_DAYS, with at least ROTATION_MIN_SETS working sets there so a one-off try isn't "his" lift, that the gym can do and that
  * haven't hurt in PAIN_DAYS, the least recently done first (ties: more sets, then the name). Only days before `date`, so the plan
- * holds while he works through it. Spellings of one lift count as one, under the spelling he used last.
+ * holds while he works through it. Spellings of one lift count as one, under the spelling he used last; so do variations of one
+ * exercise (variation.ts, owner 2026-12-07), under the one done last (then the one with more sets), with their sets together.
  */
 export function rotationOf(m: Muscle, entries: SetEntry[], date: string, ctx: BuildContext = {}): string[] {
   return rotationFrom(liftsLately(entries, date), m, ctx);
@@ -384,9 +390,14 @@ function liftsLately(entries: SetEntry[], date: string): Lately[] {
   }
   return [...by.values()];
 }
-const rotationFrom = (lately: Lately[], m: Muscle, ctx: BuildContext): string[] =>
-  lately.filter((x) => x.n >= ROTATION_MIN_SETS && !x.pain && muscleVector(x.name)?.[m] === 1 && (!ctx.available || ctx.available.has(x.name)))
+function rotationFrom(lately: Lately[], m: Muscle, ctx: BuildContext): string[] {
+  const mine = lately.filter((x) => !x.pain && muscleVector(x.name)?.[m] === 1 && (!ctx.available || ctx.available.has(x.name)));
+  const of = new Map(mine.map((x) => [x.name, x]));
+  return groupVariations(mine, (x) => x.name, (n) => of.get(n))
+    .map((g) => ({ name: g[0].name, n: g.reduce((a, x) => a + x.n, 0), last: g.reduce((a, x) => (x.last > a ? x.last : a), '') }))
+    .filter((x) => x.n >= ROTATION_MIN_SETS)
     .sort((a, b) => a.last.localeCompare(b.last) || b.n - a.n || a.name.localeCompare(b.name)).map((x) => x.name);
+}
 
 /**
  * A one-off Flex day (FLEX_NAME) that fits the time or sets you have: a pair of sets at a time, against the calendar week so far
@@ -403,7 +414,9 @@ const rotationFrom = (lately: Lately[], m: Muscle, ctx: BuildContext): string[] 
  * (no priority 3–4 pair at all until every priority 1–2 muscle is half done), and kept on top of it, the cap would hold a priority
  * 3 muscle back from the half the cascade had just opened to it.
  *
- * Which lift: rotationOf (the lifts he does for it, least recently done first), then `candidates` as before.
+ * Which lift: rotationOf (the lifts he does for it, least recently done first), then `candidates` as before. One variation of an
+ * exercise in the day (owner, 2026-12-07): each of his lifts stands for its variations (rotationOf), the rest are ordered so the
+ * one done last comes first, and a lift is passed over while another variation of it is in the day.
  */
 export function quickDay(profile: Profile, entries: SetEntry[], date: string, fits: (slots: Slot[]) => boolean, ctx: BuildContext = {}): Slot[] {
   const monday = weekStart(date);
@@ -417,9 +430,11 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
     }
   }
   const lately = liftsLately(entries, date);
+  const lastDone = liftDone(entries, date);
   const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => {
     const rot = rotationFrom(lately, m, ctx);
-    return [m, [...rot, ...candidates(m, entries, date, ctx).filter((c) => !rot.some((r) => sameExercise(r, c)))]];
+    const more = candidates(m, entries, date, ctx).filter((c) => !rot.some((r) => sameExercise(r, c)));
+    return [m, [...rot, ...preferVariations(more, (x) => x, lastDone)]];
   }));
   const done = new Set<Muscle>(MUSCLES.filter((m) => !cands.get(m)!.length));
   const boundOf = (m: Muscle, bound: 0 | 1) => profile.targets[profile.tiers[m]][bound];
@@ -449,7 +464,7 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
       m = below(0)[0] ?? below(1)[0];
     }
     if (!m) break;
-    const ex = cands.get(m)!.find((c) => (day.get(c) ?? 0) + UNIT <= MAX_SETS_PER_DAY);
+    const ex = cands.get(m)!.find((c) => (day.get(c) ?? 0) + UNIT <= MAX_SETS_PER_DAY && !variationIn(c, day.keys()));
     if (!ex) { done.add(m); continue; }
     day.set(ex, (day.get(ex) ?? 0) + UNIT);
     if (!fits(slots())) { day.set(ex, day.get(ex)! - UNIT); if (!day.get(ex)) day.delete(ex); break; }

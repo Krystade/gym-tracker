@@ -1,6 +1,7 @@
 import { countsAsSet, isWorking } from './progression';
 import { sameExercise } from './stats';
 import type { SetEntry } from './types';
+import { variationIn } from './variation';
 
 /** What comes after the last planned set of the day's last planned lift. */
 export const PLAN_DONE = 'Plan done';
@@ -16,7 +17,7 @@ export const NEXT = 'Next: ';
  *
  * Never a set past the plan (owner, 2026-10-20: the 4th of 4 said "set 5 next"): once a lift's planned sets are done, the plan's
  * next lift with sets left, or PLAN_DONE. A lift with no planned count counts on. A superset's next round starts on its first
- * lift with sets left.
+ * lift with sets left. A planned lift that is another variation of one done today (variation.ts) is passed over.
  */
 export function upNext(o: { exercise: string; entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined;
   left: readonly string[]; round?: readonly string[]; on?: string }): string {
@@ -24,7 +25,9 @@ export function upNext(o: { exercise: string; entries: readonly SetEntry[]; date
   const again = roundStart(o) ?? (more(o.exercise) ? o.exercise : undefined);
   if (again) return setNext(again, done(again) + 1);
   if (o.on && !sameExercise(o.on, o.exercise) && more(o.on)) return setNext(o.on, done(o.on) + 1);
-  const next = o.left.find((l) => !sameExercise(l, o.exercise) && !o.round?.some((r) => sameExercise(r, l)) && more(l));
+  // Another variation of this lift, or of one worked today, would be the same exercise twice (owner, 2026-12-07): never next.
+  const today = [o.exercise, ...o.entries.filter((e) => e.date === o.date && isWorking(e)).map((e) => e.exercise)];
+  const next = o.left.find((l) => !sameExercise(l, o.exercise) && !o.round?.some((r) => sameExercise(r, l)) && more(l) && !variationIn(l, today));
   return next ? `${NEXT}${next}` : PLAN_DONE;
 }
 

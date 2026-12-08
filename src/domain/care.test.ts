@@ -209,3 +209,25 @@ describe('swaps from the larger catalog (round 15)', () => {
     expect(swapSuggestions('Barbell Squat', [s('2026-09-20', 'Hack Squat')], '2026-09-30', 20).map((x) => x.name)).toContain('Hack Squat');
   });
 });
+
+// Owner, 2026-12-07: a swap never suggests another variation of a lift already in today's plan (domain/variation).
+describe('swapSuggestions and variations', () => {
+  const log = [s('2026-08-01', 'Cable Crunch'), s('2026-08-08', 'Cable Crunch'), s('2026-09-20', 'Seated Cable Crunch'), s('2026-09-10', 'Decline Crunch')];
+  const names = (session?: string[]) => swapSuggestions('Ab Crunch Machine', log, '2026-09-30', 8, undefined, session).map((x) => x.name);
+  it('of one exercise’s variations, only the one done last is suggested; a similar-sounding other lift is', () => {
+    const n = names();
+    expect(n).toContain('Seated Cable Crunch');
+    expect(n).not.toContain('Cable Crunch');
+    expect(n).toContain('Decline Crunch');
+  });
+  it('none of today’s other lifts, nor another variation of one', () => {
+    const n = names(['Cable Crunch', 'Bench Press']);
+    expect(n).not.toContain('Cable Crunch');
+    expect(n).not.toContain('Seated Cable Crunch');
+    expect(n).toContain('Decline Crunch');
+    expect(n.length).toBe(8);
+  });
+  it('the lift being swapped isn’t one of the others: its own variations are still a swap', () => {
+    expect(swapSuggestions('Cable Crunch', log, '2026-09-30', 8, undefined, ['Cable Crunch']).map((x) => x.name)).toContain('Seated Cable Crunch');
+  });
+});

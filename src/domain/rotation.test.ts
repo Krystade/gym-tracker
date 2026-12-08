@@ -461,3 +461,20 @@ describe('nextTarget with a carried-over seed', () => {
     expect(nextTarget(after, 'Incline Bench Press', st, '2026-10-03')).toMatchObject({ kind: 'reps', weight: 120 });
   });
 });
+
+// Owner, 2026-12-07: a rotation never brings in another variation of a lift on the same program day (domain/variation).
+describe('nextVariation and variations', () => {
+  // Seated Cable Row has stalled; T-Bar Row and Kneeling DB Row are the two same-bias rows done lately, Kneeling DB Row the older.
+  const e = [...log('Seated Cable Row', PLATEAU), ...log('Kneeling DB Row', [['2026-09-01', ['50x10']]]), ...log('T-Bar Row', [['2026-09-10', ['90x10']]])];
+  const day = (other: string): Program => ({ key: 'program', perSession: 8, createdAt: '2026-08-01T12:00:00Z',
+    days: [{ name: 'Day A', slots: [{ exercise: 'Seated Cable Row', sets: 4, repMin: 8, repMax: 12 }, { exercise: other, sets: 4, repMin: 8, repMax: 12 }] }] });
+  it('skips a variation of a lift the day already has (DB Row and Kneeling DB Row are one exercise); a similar-sounding row doesn’t', () => {
+    expect(nextVariation(e, 'Seated Cable Row', TODAY, { program: day('Seal Row') })).toBe('Kneeling DB Row');
+    expect(nextVariation(e, 'Seated Cable Row', TODAY, { program: day('DB Row') })).toBe('Chest-Supported Row');
+  });
+  it('only on the lift’s own days: the variation on another day doesn’t stop it', () => {
+    const p = day('Seal Row');
+    p.days.push({ name: 'Day B', slots: [{ exercise: 'DB Row', sets: 4, repMin: 8, repMax: 12 }] });
+    expect(nextVariation(e, 'Seated Cable Row', TODAY, { program: p })).toBe('Kneeling DB Row');
+  });
+});

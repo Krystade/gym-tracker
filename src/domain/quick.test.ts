@@ -188,3 +188,41 @@ describe('quickDay: lift variety (rotationOf)', () => {
     expect(quickDay(biceps(), log(), THU, upTo(4))).toEqual(quickDay(biceps(), log(), THU, upTo(4)));
   });
 });
+
+// Owner, 2026-12-07: one variation of an exercise in the day (domain/variation). Generic names only.
+describe('quickDay and rotationOf: one variation of an exercise', () => {
+  const THU = '2026-10-08';
+  const abs = (): Profile => ({ ...defaultProfile(), tiers: Object.fromEntries(MUSCLES.map((m) => [m, m === 'Abs' ? 1 : 4])) as Profile['tiers'] });
+  const sets = (date: string, ex: string, n: number) => Array.from({ length: n }, () => s(date, ex));
+  // Least recently done first: Cable Crunch, then Seated Cable Crunch (the same exercise), then Decline Crunch (another one).
+  const log = () => [...sets('2026-09-01', 'Cable Crunch', 10), ...sets('2026-09-15', 'Seated Cable Crunch', 6), ...sets('2026-10-01', 'Decline Crunch', 6)];
+  it('the rotation counts variations as one lift, under the one done last, from the day it was last done', () => {
+    expect(rotationOf('Abs', log(), THU)).toEqual(['Seated Cable Crunch', 'Decline Crunch']);
+  });
+  it('their sets count together toward a lift of his', () => {
+    const few = [...sets('2026-09-01', 'Cable Crunch', 2), ...sets('2026-09-15', 'Standing Cable Crunch', 2), ...sets('2026-09-20', 'Decline Crunch', 2)];
+    expect(rotationOf('Abs', few, THU)).toEqual(['Standing Cable Crunch']);
+  });
+  it('a Flex day: the variation done last and a similar-sounding other lift, never a second variation', () => {
+    const day = quickDay(abs(), log(), THU, upTo(8));
+    expect(Object.fromEntries(day.map((x) => [x.exercise, x.sets]))).toEqual({ 'Seated Cable Crunch': 4, 'Decline Crunch': 4 });
+  });
+  it('a catalog variation of a lift he does doesn’t come in after it', () => {
+    // Only Kneeling Cable Crunch is his; Cable Crunch (the catalog's first for abs) is the same exercise.
+    const mine = [...sets('2026-09-15', 'Kneeling Cable Crunch', 6), ...sets('2026-09-20', 'Hanging Leg Raise', 6)];
+    const day = quickDay(abs(), mine, THU, upTo(12)).map((x) => x.exercise);
+    expect(day).toContain('Kneeling Cable Crunch');
+    expect(day).not.toContain('Cable Crunch');
+    expect(day).toContain('Hanging Leg Raise');
+  });
+  it('past his own lifts too: of two tried, the one done last; a close grip is another exercise', () => {
+    // Three sets in all: not yet one of his (rotationOf). Lat Pulldown has more of them, so it ranks first; the one-arm one was
+    // done last, so it's the one the day keeps.
+    const lats = (): Profile => ({ ...defaultProfile(), tiers: Object.fromEntries(MUSCLES.map((m) => [m, m === 'Lats' ? 1 : 4])) as Profile['tiers'] });
+    const available = new Set(['Single-Arm Lat Pulldown', 'Lat Pulldown', 'Close-Grip Lat Pulldown']);
+    const tried = [...sets('2026-08-01', 'Lat Pulldown', 2), ...sets('2026-09-20', 'Single-Arm Lat Pulldown', 1)];
+    expect(rotationOf('Lats', tried, THU)).toEqual([]);
+    const day = quickDay(lats(), tried, THU, upTo(8), { available });
+    expect(Object.fromEntries(day.map((x) => [x.exercise, x.sets]))).toEqual({ 'Single-Arm Lat Pulldown': 4, 'Close-Grip Lat Pulldown': 4 });
+  });
+});
