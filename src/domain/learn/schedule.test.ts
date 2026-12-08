@@ -7,7 +7,7 @@ import { rng } from './num';
 import { readiness, readinessModel } from './readiness';
 import { shuffleSessions, simulateRecovery } from './recoverySim.sample';
 import {
-  decidedBy, fullSets, MAX_PATTERNS, planWeek, PRIORITY_WEIGHT, ranksAbove, readinessPlanned, readyOnSetGrid, REST_GAIN, searchWeek, sessionOptions, slotVolume, spacingOf, volumeScore,
+  decidedBy, fullSets, MAX_PATTERNS, planWeek, PRIORITY_WEIGHT, ranksAbove, readinessPlanned, readyOnSetGrid, REST_GAIN, searchWeek, sessionOptions, slotVolume, spacingOf, backToBack, volumeScore,
   type PlanFacts, type PlanInput, type PlanPick, type WeekPlan,
 } from './schedule';
 import { planAims, volumeAdvice } from './volume';
@@ -71,8 +71,9 @@ function brute(f: PlanFacts): { score: PlanPick['score']; mask: number } | null 
       const availability = [...Array(D).keys()].reduce((a, d) => a + (mask & (1 << d) ? f.avail[d] : 0), 0);
       const ds = [...Array(D).keys()].filter((d) => mask & (1 << d));
       const gaps = [...(f.prevGap != null && ds.length ? [ds[0] + f.prevGap] : []), ...ds.slice(1).map((d, i) => d - ds[i]), ...(ds.length ? [D - ds[ds.length - 1]] : [])];
-      const spacing = gaps.length ? Math.min(...gaps) * 1000 - gaps.reduce((a, g) => a + g * g, 0) : 0;
-      const p: PlanPick = { mask, order: [], score: { sessions: T, volume: volumeScore(f, seq), ready, availability, spacing } };
+      const even = gaps.length ? Math.min(...gaps) * 1000 - gaps.reduce((a, g) => a + g * g, 0) : 0;
+      const spacing = -((f.prevGap === 1 && mask & 1 ? 1 : 0) + ds.slice(1).filter((d, i) => d - ds[i] === 1).length);
+      const p: PlanPick = { mask, order: [], score: { sessions: T, volume: volumeScore(f, seq), ready, availability, spacing, even } };
       if (!best || ranksAbove(p, { mask: best.mask, order: [], score: best.score })) best = { score: p.score, mask };
     }
   }
@@ -105,7 +106,7 @@ describe('learn/schedule: the search', () => {
   const cases = Array.from({ length: 400 }, (_, i) => randomFacts(i + 1));
 
   it('finds the brute force’s best on 400 random weeks (every tier, the order, spacing, ties to the earlier day)', () => {
-    let differ = 0, ties = 0, readyDecides = 0, availDecides = 0, spaceDecides = 0;
+    let differ = 0, ties = 0, readyDecides = 0, availDecides = 0, spaceDecides = 0, evenDecides = 0;
     for (const f of cases) {
       const s = searchWeek(f), b = brute(f)!;
       expect(s.best.score.sessions).toBe(b.score.sessions);
@@ -120,13 +121,14 @@ describe('learn/schedule: the search', () => {
       for (const w of s.bestWith) if (w && w !== s.best) {
         differ++;
         const t = decidedBy(s.best, w);
-        if (t === 'ready') readyDecides++; else if (t === 'availability') availDecides++; else if (t === 'spacing') spaceDecides++; else if (t === 'tie') ties++;
+        if (t === 'ready') readyDecides++; else if (t === 'availability') availDecides++; else if (t === 'spacing') spaceDecides++; else if (t === 'even') evenDecides++; else if (t === 'tie') ties++;
       }
     }
     expect(readyDecides).toBeGreaterThan(50);
     expect(availDecides).toBeGreaterThan(20);
     expect(spaceDecides).toBeGreaterThan(5);
-    expect(ties).toBeGreaterThan(2); // spacing now settles most of what the earlier day did
+    expect(evenDecides).toBeGreaterThan(5);
+    expect(ties).toBeGreaterThan(0); // spacing now settles most of what the earlier day did
     expect(differ).toBeGreaterThan(200);
   });
 
@@ -192,8 +194,8 @@ describe('learn/schedule: the search', () => {
     const none = searchWeek({ ...base, days: 4, sessions: 2, vol: [], left: [], all: [], avail: [0.2, 0.9, 0.1, 0.9] });
     expect(none.best.mask).toBe(0b1010); // no sessions: still the goal's days, on his likeliest days
     expect(none.best.order).toEqual([null, null, null, null]);
-    // Today forced (a layoff) against his likeliest days.
-    expect(searchWeek({ ...base, days: 4, sessions: 2, forced: 1, avail: [0.2, 0.9, 0.1, 0.9] }).best.mask).toBe(0b0011);
+    // Today forced (a layoff) against his likeliest days: not tomorrow (no back-to-back days), the later likely day.
+    expect(searchWeek({ ...base, days: 4, sessions: 2, forced: 1, avail: [0.2, 0.9, 0.1, 0.9] }).best.mask).toBe(0b1001);
   });
 });
 
@@ -275,7 +277,9 @@ describe('learn/schedule: the week', () => {
         if (r.verdict.kind === 'rest') {
           rested++;
           expect(r.week.slack).toBeGreaterThanOrEqual(1); expect(p.todayInPlan).toBe(false); expect(r.week.met).toBe(false);
-          expect(p.restGain!.sets).toBeGreaterThanOrEqual(1);
+          // Rested for recovery: a whole set gained (S4); else only to keep it off the day after a session (owner 2026-12-08).
+          if (p.restGain) expect(p.restGain.sets).toBeGreaterThanOrEqual(1);
+          else expect(p.days[0].rest?.kind).toBe('spacing');
         }
       }
     }
@@ -588,7 +592,15 @@ describe('spacing tie-break (owner 2026-12-08: spread the sessions, not front-lo
     expect(spacingOf(0b1010, 6, 1)).toBeGreaterThan(spacingOf(0b0011, 6, 1));
     expect(spacingOf(0b1010, 6, 1)).toBeGreaterThan(spacingOf(0b100001, 6, 1));
   });
-  it('labels a rest day lost only to spacing as a spare day', () => {
+  it('the day after a session rests even though today counts as 1 and Thu is a likelier weekday than Fri (his 2026-12-08 week)', () => {
+    const f = { ...facts(6, 2, 1), avail: [1, 0.3, 0.6, 0.3, 0.3, 0.3] }; // Tue (today) … Sun
+    // No back-to-back first: not Tue; then his usual days: Thu over Fri; then the others by evenness.
+    expect(trainDays(searchWeek(f).best.mask, 6)).toEqual([2, 4]); // Thu and Sat
+    expect(trainDays(searchWeek(f).best.mask, 6)).not.toContain(0);
+    expect(backToBack(0b000101, 6, 1)).toBe(-1);
+    expect(backToBack(0b001010, 6, 1)).toBe(0);
+  });
+  it('decidedBy names spacing when it alone moves today', () => {
     const s = searchWeek(facts(6, 2, 1));
     expect(decidedBy(s.best, s.bestWith[0]!)).toBe('spacing');
   });
