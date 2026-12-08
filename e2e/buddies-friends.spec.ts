@@ -17,7 +17,7 @@ mkdirSync(SHOTS, { recursive: true });
 const lead = BUDDIES.find((b) => b.trait === 'grit')!, other = BUDDIES.find((b) => b.rarity === 2 && b.id !== lead.id)!;
 const held = ACCESSORIES.find((a) => a.slot === 'held')!;
 const bud = {
-  lead: lead.id, pts: 1530,
+  lead: lead.id, pts: 12530,
   r: [
     { i: lead.id, l: 21, s: [16, 16, 15, 10], e: [held.id, null, 'plinth-wood', 'bg-gym'] },
     { i: other.id, l: 5, s: [3, 6, 4, 0], e: [null, 'aura-mint', null, null] },
@@ -54,7 +54,7 @@ test('a friend’s buddies: their lead on Crew, their roster and points, a buddy
   await card.getByRole('button', { name: `@${fr.name}`, exact: true }).click();
   const fp = page.getByRole('region', { name: `@${fr.name}`, exact: true });
   const mates = fp.getByRole('region', { name: /buddies/ });
-  await expect(mates.getByRole('heading')).toContainText('1,530 points earned');
+  await expect(mates.getByRole('heading')).toContainText('12,530 points earned');
   const found: string[] = [];
   await check(page, info, found, 'friend-buddies-heading', [], '.fb-buddies');
   const strip = mates.getByRole('list').getByRole('button');
@@ -83,7 +83,7 @@ test('a friend’s buddies: their lead on Crew, their roster and points, a buddy
   await expect(sheet.getByRole('list', { name: 'Stats' }).getByRole('listitem')).toHaveText(['3Power', '6Size', '4Grit', '0Stamina']);
   await expect(sheet).toContainText('Wearing: Mint aura (aura).');
   await expect(sheet.getByRole('button')).toHaveText(['Done']);
-  await check(page, info, found, 'friend-buddy-card', [{ kind: 'overlap', a: '.bu-floor', b: '.bu-sprite img', why: 'a buddy stands on its floor shadow, as on its plinth' }]);
+  await check(page, info, found, 'friend-buddy-card');
   await page.screenshot({ path: `${SHOTS}/friend-buddy-card.png` });
   clean(found);
 });

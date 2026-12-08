@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { addFriend, goto, openProgram } from './nav';
 import { FLEX_NAME } from '../src/domain/program';
+import { COUNT_FLOOR } from '../src/domain/buddies/start';
+import { EQUIPMENT_GROUPS, GEAR_VERSION } from '../src/domain/equipment';
 import { audit, check, clean, lines, notched, renderCheck, TOP } from './layout';
 import { deloadLog, SIM_LIFTS, simDay } from '../src/domain/learn/deloadSim.sample';
 import { simulateRecovery } from '../src/domain/learn/recoverySim.sample';
@@ -877,7 +879,7 @@ test('Today (IA A1): before training on a digest week with a ping, the Week row 
   await look(fresh, 'ia-new-user');
 
   // Six weeks of A/B/C, a friend's ping, Monday's session not yet seen on this phone, a 3-day program built from the line.
-  const [me, ana] = await Promise.all([account(request), account(request)]);
+  const [me, ana] = await Promise.all([long('me'), long('ana')].map((n) => account(request, n)));
   await log(request, me, sixWeeks());
   await befriend(request, me, ana);
   await ping(request, ana, me, 'fire', WED.getTime() - 20 * 60_000);
@@ -1329,7 +1331,7 @@ test('Together: the line on a friend’s session, the group in your sheet, Train
   test.setTimeout(180_000);
   const found: string[] = [];
   const [me, f1, f2, f3] = await Promise.all([long('me'), long('medal'), long('live'), long('rest')].map((n) => account(request, n)));
-  const gym = 'The Iron Den Strength Club Downtown';
+  const gym = GYM100;
   const bench = (d: number, m: number) => atGym(gym, session(at(d, 17, m), [['Bench Press', Array.from({ length: 10 }, (): [number, number] => [135, 8])]]));
   const since = iso(at(20, 12));
   // Location for Together on for you and the two there with you: each visit's first set with its codes (domain/place).
@@ -1762,6 +1764,282 @@ test('Today’s folded cards: one layout for every state, and a last set’s unl
     expect(bad, `${width}px:\n${bad.join('\n')}`).toEqual([]);
     await check(page, info, found, `today-folded-${width}`);
   }
+  clean(found);
+});
+
+// ---- Text at its longest where the tests above never put it (owner, 2026-12-07: "@sean_michael_hefner’s buddies … 404 points
+// earned" ran off a friend's card, where the spec had seeded short random handles). Synthetic worst cases: a buddy named to its
+// cap in one word (nothing to wrap at), five-digit points from a thousand sessions, a 100-character gym name, 20-character
+// handles beside 30-character display names, a lift's long name, cardio's big numbers two bouts a day. ----
+
+/** A buddy's name at its 20-character cap (domain/buddies/kept NAME_MAX), one word: no space to wrap it at. */
+const BUDDY20 = 'Maximilianflexington';
+/** A gym's name at the 100 characters a gym sent to a friend may have (firestore.rules), as a long real one reads. */
+const GYM100 = 'The Iron Den Strength and Conditioning Club, Riverside Plaza Annex · 2nd Floor, Above the Old Bakery';
+
+/**
+ * `days` days of sessions from `from`, `per` sets a day over four lifts, the weights a step up every fortnight, put straight into
+ * the phone's log (an import this size takes minutes): three years of days is a thousand sessions and five-digit points.
+ */
+async function bulk(page: Page, from: string, days: number, per: number) {
+  await page.evaluate(async ({ from, days, per }) => {
+    const lifts = ['Bench Press', 'Barbell Squat', 'Cable Pushdown', 'Single Arm Cable Lateral Raise Behind Back'], base = [135, 225, 60, 10];
+    const db = await new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('gym-tracker'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const tx = db.transaction('sets', 'readwrite');
+    for (let d = 0; d < days; d++) {
+      const date = new Date(Date.parse(`${from}T12:00:00Z`) + d * 864e5).toISOString().slice(0, 10);
+      for (let k = 0; k < per; k++) {
+        const exercise = lifts[k % lifts.length], setNo = Math.floor(k / lifts.length) + 1, loggedAt = `${date}T17:${String(3 * k).padStart(2, '0')}:00.000Z`;
+        tx.objectStore('sets').put({ id: `sample|${date}|${exercise.toLowerCase()}|${setNo}`, date, seq: Date.parse(loggedAt), loggedAt, exercise, setNo,
+          weight: base[k % lifts.length] + 2.5 * Math.floor(d / 14), reps: 8, flags: [], source: 'sample' });
+      }
+    }
+    await new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = () => no(tx.error); });
+    db.close();
+  }, { from, days, per });
+}
+
+test('Buddies at their longest: a 20-character name in one word, five-digit points, a thousand sessions; the tab, a rename, ten pulls, Choose, the Collection, a card, the wardrobe, Stats', async ({ page }, info) => {
+  test.setTimeout(240_000);
+  const found: string[] = [];
+  // The first buddy picked the day buddies start counting (COUNT_FLOOR), so it has every session since: daily, for three years.
+  await notched(page);
+  await page.clock.install({ time: new Date(`${COUNT_FLOOR}T07:00:00`) });
+  await page.goto('/');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--sat').trim())).toBe(`${TOP}px`);
+  await goto(page, 'Buddies');
+  const offer = page.getByRole('group', { name: 'Your first buddy' }).getByRole('button');
+  const first = (await offer.first().locator('b').textContent())!;
+  await offer.first().click();
+  await page.getByRole('button', { name: `Pick ${first}` }).click();
+  await expect(page.getByRole('region', { name: `${first}’s card` })).toBeVisible();
+  const DAYS = 1035;
+  await bulk(page, COUNT_FLOOR, DAYS, 6);
+  await page.clock.setSystemTime(new Date(`${add(COUNT_FLOOR, DAYS)}T18:00:00`));
+  await page.reload();
+  await goto(page, 'Buddies');
+  await expect(page.locator('.bu-wallet')).toHaveText(/^\d{2},\d{3}\b/, { timeout: 60_000 });
+
+  // Its name to the cap, typed in the card's own field; then the tab with it: the lead's card, the roster.
+  const card = page.getByRole('region', { name: `${first}’s card` });
+  await card.getByRole('button', { name: 'Rename' }).click();
+  await card.getByRole('textbox', { name: 'Name' }).fill(BUDDY20);
+  await check(page, info, found, 'buddies-long-rename');
+  await card.getByRole('button', { name: 'Save' }).click();
+  const lead = page.getByRole('region', { name: `${BUDDY20}’s card` });
+  await expect(lead.getByRole('heading', { name: BUDDY20 })).toBeVisible();
+  await expect(lead.locator('.bu-from')).toContainText(/\b1,\d{3} sessions\b/);
+  await expect(page.getByRole('region', { name: 'Your buddies' }).getByRole('button', { name: new RegExp(`^${BUDDY20}, Lv \\d+, lead$`) })).toBeVisible();
+  await check(page, info, found, 'buddies-long');
+
+  // Ten pulls (tickets: a thousand sessions' worth), each in turn skipped, then all ten.
+  await page.getByRole('region', { name: 'Buddies banner' }).locator('.bu-go.ten').click();
+  const show = page.getByRole('dialog', { name: /^Your 10 pulls/ });
+  await show.getByRole('button', { name: 'Skip all' }).click();
+  const all = page.getByRole('dialog', { name: 'Your 10 pulls: all 10' });
+  await expect(all.getByRole('list', { name: 'What landed' }).getByRole('listitem')).toHaveCount(10);
+  await check(page, info, found, 'buddies-long-ten');
+  await all.getByRole('button', { name: 'Done' }).click();
+  await expect(all).toHaveCount(0);
+
+  // Choose one (only those not met yet), a common picked: the button says its name and its four-digit price.
+  await page.getByRole('region', { name: 'Get more' }).getByRole('button', { name: /^Choose/ }).click();
+  const ch = page.getByRole('dialog', { name: 'Choose one' });
+  await ch.getByRole('region', { name: /^Common, / }).getByRole('button').first().click();
+  await expect(ch.getByRole('button', { name: /^Choose .+ for [\d,]+ points$/ })).toBeVisible();
+  await check(page, info, found, 'buddies-long-choose');
+  await ch.getByRole('button', { name: 'Done' }).click();
+
+  // The wardrobe from the card's Held slot.
+  await lead.getByRole('button', { name: /^Held: .*\. Change$/ }).click();
+  const w = page.getByRole('dialog', { name: `${BUDDY20}’s held` });
+  await expect(w.getByRole('button', { name: 'None' })).toBeVisible();
+  await check(page, info, found, 'buddies-long-wardrobe');
+  await w.getByRole('button', { name: 'Done' }).click();
+
+  // The Collection: his among the commons; its card from there, the name its title.
+  await page.getByRole('button', { name: /^Collection/ }).click();
+  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+  await check(page, info, found, 'buddies-long-collection');
+  await page.getByRole('region', { name: 'Common' }).getByRole('button', { name: BUDDY20, exact: true }).click();
+  await expect(page.getByRole('heading', { name: BUDDY20, level: 1 })).toBeVisible();
+  await check(page, info, found, 'buddies-long-card');
+
+  // Stats after three years: the Achievements tile and its sheet, a thousand sessions in.
+  await goto(page, 'Stats');
+  const ach = page.locator('[data-tile="achievements"]');
+  await expect(ach).toBeVisible({ timeout: 60_000 });
+  await check(page, info, found, 'buddies-long-stats', [], 'main');
+  await ach.click();
+  await expect(page.getByRole('dialog', { name: 'Achievements' })).toBeVisible();
+  await check(page, info, found, 'buddies-long-ach', [], 'main');
+  await page.getByRole('dialog', { name: 'Achievements' }).getByRole('button', { name: 'Done' }).click();
+  // Today: the lead beside the day.
+  await goto(page, 'Today');
+  await expect(page.getByRole('button', { name: `${BUDDY20}, your lead buddy: open Buddies` })).toBeVisible();
+  await check(page, info, found, 'buddies-long-today');
+  clean(found);
+});
+
+test('Friends at their longest: a friend’s Days, a day, Lifts and a lift, their gyms, your tag for them, a gym they sent in Friends and the thread, Blocked, Send a gym, an invite', async ({ browser, request }, info) => {
+  test.setTimeout(240_000);
+  // You and three others at the 20-character username cap, each with a 30-character display name (an accent; yours an emoji);
+  // Medal verified, a friend, with long lift names, four-digit weights and a gym of 100 characters; Blk blocked; Inv inviting you.
+  const [me, medal, blk, inv] = await Promise.all([long('me'), long('medal'), long('blk'), long('inv')].map((n) => account(request, n)));
+  const DN = 'Maximiliana Rodríguez-Castillo';
+  await Promise.all([named(request, me, 'Alexandra Montgomery-Okafor 🏋️‍♀️'), named(request, medal, DN), named(request, blk, DN), named(request, inv, DN)]);
+  await verify(request, medal);
+  const gear = EQUIPMENT_GROUPS.flatMap(([, items]) => items);
+  const gym = { name: GYM100, equipment: gear, exclude: [], include: [], gearVersion: GEAR_VERSION };
+  const lifts = (d: number, w: number) => session(at(d, 17), [['Single Leg Romanian Deadlift With Dumbbells', [[w, 12], [w, 12], [w + 10, 10]]],
+    ['Single Arm Cable Lateral Raise Behind Back', [[22.5, 15], [22.5, 15]]], ['Leg Press', [[w, 12], [w + 25, 10]]]]);
+  await Promise.all([
+    log(request, medal, [...lifts(15, 1185), ...lifts(8, 1205), ...lifts(1, 1225)], { goal: 3, status: 'Comp prep: 12 weeks out, cutting', items: { gyms: { gyms: [{ id: 'g1', ...gym }], active: 'g1' } } }),
+    log(request, me, session(at(2, 17), [['Bench Press', [[275, 5], [275, 5]]]])),
+  ]);
+  await befriend(request, me, medal);
+  await put(request, `users/${me.uid}/gymInbox/g${rand()}`, { from: medal.uid, fromName: medal.name, gym, sent: Date.now() });
+  await put(request, `users/${me.uid}/blocked/${blk.uid}`, { at: new Ts(Date.now()) });
+  const token = [...Array(32)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+  await put(request, `users/${inv.uid}/invites/${token}`, { created: new Ts(Date.now()), expires: new Ts(Date.now() + 7 * 864e5) });
+
+  const page = await open(browser, me);
+  const found: string[] = [];
+  // Friends: the gym Medal sent, by display name with the handle beside it, and the blocked one.
+  await expect(page.getByRole('region', { name: 'Gyms sent to you' })).toContainText('Above the Old Bakery', { timeout: 20_000 });
+  await expect(page.getByRole('region', { name: 'Blocked' })).toContainText(`@${blk.name}`);
+  await check(page, info, found, 'friends-long-sent-blocked');
+
+  // Medal's page, then Days, a day, Lifts, a lift, Stats with their gym.
+  const row = crew(page).getByTestId(`crew-${medal.name}`).locator('.fd-name');
+  await expect(row).toContainText(DN, { timeout: 20_000 });
+  await row.click();
+  const fp = page.getByRole('region', { name: `@${medal.name}`, exact: true });
+  await expect(fp.getByRole('group', { name: 'Whole log' })).toBeVisible();
+  // Your tag for them, at its 24 characters.
+  await fp.getByRole('button', { name: 'Add a tag' }).click();
+  await fp.getByRole('textbox', { name: `Your tag for @${medal.name}` }).fill('Maya from work, Tuesdays');
+  await check(page, info, found, 'friend-long-tag-edit');
+  await fp.getByRole('button', { name: 'Save' }).click();
+  await expect(fp.locator('.ftag-line')).toContainText('Maya from work, Tuesdays');
+  await check(page, info, found, 'friend-long-tag');
+  await fp.getByRole('button', { name: 'Days', exact: true }).click();
+  await expect(page.getByRole('heading', { name: `@${medal.name}’s history`, level: 1 })).toBeVisible();
+  await expect(page.locator('details.day').first()).toBeVisible({ timeout: 20_000 });
+  await check(page, info, found, 'friend-long-history');
+  await page.locator('details.day summary').first().click();
+  await check(page, info, found, 'friend-long-history-day');
+  await page.locator('.fp-back').click();
+  await fp.getByRole('button', { name: 'Lifts', exact: true }).click();
+  await expect(page.getByRole('heading', { name: `@${medal.name}’s lifts`, level: 1 })).toBeVisible();
+  await check(page, info, found, 'friend-long-lifts');
+  await page.getByRole('button', { name: /^Single Leg Romanian Deadlift With Dumbbells/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Single Leg Romanian Deadlift With Dumbbells', level: 1 })).toBeVisible();
+  await check(page, info, found, 'friend-long-exercise');
+  await page.locator('.fp-back').click();
+  await page.locator('.fp-back').click();
+  await fp.getByRole('button', { name: 'Stats', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Their gyms' })).toContainText('Above the Old Bakery', { timeout: 20_000 });
+  await check(page, info, found, 'friend-long-gyms');
+  await page.locator('.fp-back').click();
+
+  // Their thread: the gym they sent, as a message, with Add and Dismiss.
+  await fp.getByRole('button', { name: /^Message @/ }).click();
+  const sheet = page.getByRole('dialog', { name: /^Messages with / });
+  await expect(sheet.getByRole('list', { name: 'Messages' })).toContainText('Above the Old Bakery', { timeout: 20_000 });
+  await check(page, info, found, 'thread-long-gym');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+
+  // Gyms: yours, named to 100 characters, sent to a friend from the list (each by display name and handle).
+  await goto(page, 'Gym');
+  await page.getByRole('button', { name: 'Add gym', exact: true }).click();
+  await page.getByLabel('Gym name').fill(GYM100);
+  await page.getByRole('button', { name: 'Full gym: tick all gear' }).click();
+  await page.getByRole('region', { name: 'Share this gym' }).getByRole('button', { name: 'Send to a friend' }).click();
+  await expect(page.getByRole('list', { name: 'Send to' })).toContainText(`@${medal.name}`);
+  await check(page, info, found, 'gym-long-send');
+
+  // An invite link from Inv, opened.
+  await page.goto(`/#invite=${inv.uid}.${token}`);
+  await goto(page, 'Friends');
+  await expect(page.getByRole('region', { name: 'Invite' })).toContainText(`@${inv.name} invited you to be friends.`, { timeout: 20_000 });
+  await check(page, info, found, 'friends-long-invite');
+  clean(found);
+});
+
+test('A 100-character gym name: the Gym tab, its chips, a lift added there and Delete, Today’s line, Program’s builder and plan; cardio with two long bouts a day; Deleted sets', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await phone(page);
+  const found: string[] = [];
+  // Ten weeks, and yesterday two treadmill bouts with big numbers (a long walk in, a run out) and a long stair climb.
+  const D = add(DAY0, -1);
+  const bout = (k: number, ex: string, dur: number, o: { mi?: number; incline?: number; level?: number; floors?: number }) =>
+    [D, ex, '', k, 0, '', '', 'cardio', '', 'sample', '', '', `${D}T1${k}:00:00.000Z`, '', '', '', '', '', dur, o.mi ?? '', o.incline ?? '', o.level ?? '', o.floors ?? '', '', '', ''].join(',');
+  await importLog(page, [history(), bout(1, 'Treadmill', 5430, { mi: 10.25, incline: 15 }), bout(2, 'Treadmill', 3725, { mi: 4.75, incline: 12.5 }),
+    bout(3, 'StairMaster', 4510, { level: 20, floors: 1250 })].join('\n'));
+
+  // Today: the treadmill's card, its last day's two bouts on one line, and a bout of today's logged with a long note.
+  await goto(page, 'Today');
+  const tread = await addCard(page, 'Treadmill');
+  await expect(tread.locator('.card-last')).toContainText('10.25 mi');
+  await tread.getByRole('textbox', { name: 'Minutes' }).fill('150');
+  await tread.getByRole('textbox', { name: 'Distance (mi)' }).fill('18.75');
+  await tread.getByRole('textbox', { name: 'Incline %' }).fill('15');
+  await tread.getByRole('button', { name: 'Details' }).click();
+  await tread.getByRole('textbox', { name: 'Note' }).fill('Long slow walk at the top incline, 1,000,000 steps 😅');
+  await tread.getByRole('button', { name: 'Log cardio' }).click();
+  await expect(tread.getByRole('list', { name: 'Sessions for Treadmill' }).getByRole('listitem')).toHaveCount(1);
+  const stair = await addCard(page, 'StairMaster');
+  await expect(stair.locator('.card-last')).toContainText('1250 floors');
+  await check(page, info, found, 'cardio-long');
+  await tread.getByRole('list', { name: 'Sessions for Treadmill' }).getByRole('button').first().click();
+  await expect(tread.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await check(page, info, found, 'cardio-long-edit');
+  await tread.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // Yesterday in History: the bouts beside the lifts.
+  await goto(page, 'History');
+  await page.locator(`details.day[data-date="${D}"] summary`).click();
+  await check(page, info, found, 'history-cardio-long');
+
+  // Deleted sets: a long lift's set and a 1,235 lb one, each deleted from its card.
+  await goto(page, 'Today');
+  for (const [lift, w, r] of [['Single Arm Cable Lateral Raise Behind Back', '22.5', '15'], ['Leg Press', '1235', '12']] as const) {
+    const c = await addCard(page, lift);
+    await logSet(page, c, '18:30:00', w, r);
+    await c.getByRole('list', { name: `Sets for ${lift}` }).getByRole('button').first().click();
+    await c.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(c.getByRole('list', { name: `Sets for ${lift}` }).getByRole('listitem')).toHaveCount(0);
+  }
+  await page.clock.resume();
+  await goto(page, 'Deleted sets');
+  await expect(page.getByRole('list', { name: 'Deleted sets' })).toContainText('Single Arm Cable Lateral Raise Behind Back');
+  await check(page, info, found, 'more-deleted-long');
+
+  // The Gym tab: a gym named to 100 characters, all gear; a lift of his own added there; a second gym, so Today names the gym.
+  await goto(page, 'Gym');
+  await page.getByRole('button', { name: 'Add gym', exact: true }).click();
+  await page.getByLabel('Gym name').fill(GYM100);
+  await page.getByRole('button', { name: 'Full gym: tick all gear' }).click();
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('Single Arm Landmine Rotational Press With Pause');
+  await expect(page.getByRole('button', { name: /^I can do “single arm landmine/i })).toBeVisible();
+  await check(page, info, found, 'gym-long');
+  await page.getByRole('button', { name: /^I can do “single arm landmine/i }).click();
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('');
+  await page.getByRole('button', { name: '+ Add gym' }).click();
+  await page.getByLabel('Gym name').fill('Hotel');
+  await page.getByRole('group', { name: 'Active gym' }).getByRole('button', { name: /^The Iron Den/ }).click();
+  await expect(page.getByLabel('Gym name')).toHaveValue(GYM100);
+  await check(page, info, found, 'gym-long-chips');
+  await goto(page, 'Today');
+  await expect(page.getByRole('button', { name: /^at The Iron Den/ })).toBeVisible();
+  await check(page, info, found, 'today-gym-long');
+  // Program: the builder names the gym, then the plan's line does.
+  await goto(page, 'Program');
+  await expect(page.getByText(/^Gym: The Iron Den/)).toBeVisible();
+  await check(page, info, found, 'program-builder-gym-long');
+  await page.getByRole('button', { name: 'Build program' }).click();
+  await expect(page.getByRole('heading', { name: /^Day A/ })).toBeVisible();
+  await check(page, info, found, 'program-gym-long');
   clean(found);
 });
 

@@ -68,6 +68,8 @@ export const ALLOW: Allow[] = [
   { kind: 'overlap', a: '.day-menu-btn, .day-menu-btn > svg', b: '.has-menu > details.day, .has-menu > details.day > summary', why: 'a History day’s “⋯” lies over its own summary row, in the column kept free for it beside the chevron (outside the summary: a button in a button otherwise)' },
   { kind: 'overlap', a: '.bu-held', b: '.bu-sprite img', why: 'a buddy’s held item rests on its head, sunk into the sprite’s outline by design' },
   { kind: 'overlap', a: '.bu-plinth', b: '.bu-sprite img', why: 'a buddy stands on its plinth: its feet on the plinth’s top face' },
+  { kind: 'overlap', a: '.bu-floor', b: '.bu-sprite img', why: 'a buddy stands on its floor shadow, as on its plinth' },
+  { kind: 'clipped', a: '.gym-head .pname', why: 'Program’s gym line is clamped to two lines with an ellipsis (.gym-head > span, its name inside it); the whole name is on the Gym screen, a tap on Change away' },
 ];
 
 /** Every finding on the screen as it is now; `extra` adds allowances for this screen only. */

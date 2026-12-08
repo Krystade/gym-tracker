@@ -117,12 +117,14 @@ export function session(start: Date, lifts: [string, [number, number][]][], gap 
 export async function log(request: APIRequestContext, who: Seeded, sets: Set0[], opts: {
   goal?: number; status?: string; prs?: Record<string, string[]>; /** Their achievements start day. */ since?: string;
   /** Their Location for Together key (their profile's placeKey): on. */ placeKey?: string;
+  /** More of their synced settings, by key (their gyms: `{ gyms: { gyms: [...] } }`), each kept as the phone keeps it (JSON). */
+  items?: Record<string, unknown>;
 } = {}) {
   const months = new Map<string, Set0[]>();
   for (const s of sets) months.set(s.date.slice(0, 7), [...(months.get(s.date.slice(0, 7)) ?? []), s]);
   const at = Date.now();
   for (const [m, ss] of months) await put(request, `users/${who.uid}/months/${m}`, { sets: ss, body: [], deleted: {}, updatedAt: at, prs: opts.prs?.[m] });
-  const items: Record<string, string> = {};
+  const items: Record<string, string> = Object.fromEntries(Object.entries(opts.items ?? {}).map(([k, v]) => [k, JSON.stringify(v)]));
   if (opts.goal || opts.placeKey) items.profile = JSON.stringify({ ...(opts.goal && { weeklyGoal: opts.goal }), ...(opts.placeKey && { placeKey: opts.placeKey }) });
   if (opts.status) items.status = JSON.stringify(opts.status);
   if (opts.since) items.achievements = JSON.stringify(opts.since);
