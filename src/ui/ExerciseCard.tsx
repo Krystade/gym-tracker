@@ -6,7 +6,7 @@ import { countsAsSet, estimateRir, isTest, isWorking, nextTarget, priorE1rm, rir
 import { ladderOf } from '../domain/learn/ladder';
 import { prToast, records } from '../domain/records';
 import { fmtDay, fmtSet, fmtWeight, plural } from '../domain/format';
-import type { Flag, SetEntry } from '../domain/types';
+import { testCounts, type Flag, type SetEntry } from '../domain/types';
 import { SetForm, type SetFormValue } from './SetForm';
 import { isHoldLift, isTimedSet, loadsRegion } from '../domain/care';
 import { painToday } from '../domain/painPlan';
@@ -195,7 +195,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
   // Item 11 (owner, 2026-10-23): after a set, the next one, from what he just did; past the plan, an extra one. The form starts there.
   const next = nextSet(store.entries, exercise, date, sug, today);
   /** The next set as it would be with `v` just saved (the log here doesn't have it yet). */
-  const nextAfter = (v: SetFormValue) => (v.flags.includes('warmup') || v.flags.includes('test') ? undefined
+  const nextAfter = (v: SetFormValue) => (v.flags.includes('warmup') || !testCounts(v) ? undefined
     : nextSet(store.entries, exercise, date, sug, [...today, { id: '', date, seq: Date.now(), exercise, setNo: 0, weight: v.weight, reps: v.reps, rir: v.rir, flags: v.flags, source: 'app', loggedAt: new Date().toISOString() }]));
   // Item 05 where he logs (owner, 2026-11-21: "Time for a test" was only on the lift's own page, which he never saw): the same
   // rule (testDue, today's target only before the day's first set, as there), the same 14-day "Not now", and a tap that sets up

@@ -155,6 +155,11 @@ describe('nextSet (item 11: owner, 2026-10-23)', () => {
     expect(at(oct12, [s(day, 'DB Curl', 40, 6, ['test']), ...three.slice(0, 2)])).toMatchObject({ weight: 35, reps: 8, extra: true });
     expect(at(oct12, [s(day, 'DB Curl', 40, 4, ['test']), ...three.slice(0, 2)])).toMatchObject({ weight: 35, extra: false });
   });
+  it('aims from a test of 5+ reps when it is the last set (owner, 2026-12-10: a 9-rep test left no next set)', () => {
+    expect(at(oct12, [s(day, 'DB Curl', 20, 15, ['warmup']), s(day, 'DB Curl', 40, 9, ['test'])])).toMatchObject({ weight: 40, extra: false });
+    // A single or a triple still isn't a set to aim from.
+    expect(at(oct12, [s(day, 'DB Curl', 40, 3, ['test'])])).toBeNull();
+  });
   it('with a learned drop, the last set’s reps less it', () => {
     // Eight sessions of 12, 10, 8: his sets drop about 2.
     const days = ['2026-09-01', '2026-09-04', '2026-09-08', '2026-09-11', '2026-09-15', '2026-09-18', '2026-09-22', '2026-09-25'];

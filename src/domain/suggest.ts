@@ -229,7 +229,8 @@ export interface NextSet { weight: number; reps: number; extra: boolean; learned
  * The next set, from the last one done today (owner, 2026-10-23: "a suggested next set that's recalculated when data is entered,
  * in case I want to do more than planned"): its weight, its reps less the learned within-session drop (setDrop); without one,
  * less the step the day's targets take between those sets; without those, the same reps. `done`: today's sets of the lift, in
- * the order done. A test is strength, not a set to aim from; from 5 reps it is one of the sets planned. Null before a training set.
+ * the order done. A test of 5+ reps is one of the sets planned, and the next set aims from it (owner, 2026-12-10: a 9-rep test
+ * left no next set); a single or a triple is strength, not a set to aim from. Null before a training set.
  *
  * Reps in reserve (owner, round 69: 12 reps at 4+ in reserve, then "11"): a set logged at 3+ in reserve means the next is never
  * fewer reps than it; at 4+ it is one more while under the range's top (more reps past it are the next weight's job). 0–2 in
@@ -238,13 +239,13 @@ export interface NextSet { weight: number; reps: number; extra: boolean; learned
  */
 export function nextSet(entries: readonly SetEntry[], exercise: string, date: string, s: Suggestion, done: readonly SetEntry[]): NextSet | null {
   entries = learnable(entries); // the log without sets marked not used (stats.learnable)
-  const working = done.filter(isWorking), training = working.filter((x) => !isTest(x));
+  const working = done.filter(isWorking), training = working.filter(testCounts);
   const last = training.findLast((x) => x.loggedAt) ?? training.at(-1);
   if (!last || last.reps == null) return null;
   const learned = s.unit ? null : setDrop(entries, exercise, date, working.length);
   const sameWeight = !!s.perSet && s.weight === last.weight;
-  // Which planned set is next: the sets that count (a test of 5+ reps among them, types testCounts); the set aimed from is still
-  // the last that isn't a test.
+  // Which planned set is next: the sets that count (a test of 5+ reps among them, types testCounts), and the set aimed
+  // from is the last of them.
   const i = working.filter(testCounts).length, plan = sameWeight && i < s.perSet!.length ? Math.max(0, s.perSet![i - 1] - s.perSet![i]) : 0;
   const d = learned ?? plan;
   // The number the note says: last set's less the drop (a hold of 47 s again is 47 s, not 45).
