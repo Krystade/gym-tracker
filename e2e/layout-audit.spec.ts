@@ -1601,6 +1601,26 @@ test('Prompts: a program planned at the step, and its update three weeks on', as
   await goto(page, 'Today');
   await expect(page.getByRole('group', { name: 'Program update' })).toBeVisible();
   await check(page, info, found, 'prompt-program-update');
+  // Accepting it (owner, 2026-12-12: the card stayed up): the card goes at once, even with the phone's storage slow to write
+  // (here 4 s per write to the program store), and stays gone once the write lands and the app opens again.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
+      if (this.name !== 'program') return put.apply(this, a);
+      const req = put.apply(this, a);
+      const tx = this.transaction as IDBTransaction & { __slow?: boolean };
+      if (!tx.__slow) { tx.__slow = true; const until = Date.now() + 4000; const spin = () => { if (Date.now() < until) this.get('program').onsuccess = spin; }; spin(); }
+      return req;
+    };
+  });
+  await page.getByRole('group', { name: 'Program update' }).getByRole('button', { name: 'Update program' }).click();
+  await expect(page.getByRole('group', { name: 'Program update' })).toHaveCount(0, { timeout: 1500 });
+  await expect(page.getByRole('status').filter({ hasText: 'Program updated' })).toBeVisible();
+  await page.waitForTimeout(5000); // the slow write lands
+  await page.reload();
+  await goto(page, 'Today');
+  await expect(page.getByRole('heading', { name: /Today/ }).first()).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Program update' })).toHaveCount(0);
   clean(found);
 });
 
