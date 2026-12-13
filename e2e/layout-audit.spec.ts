@@ -1615,8 +1615,16 @@ test('Prompts: a program planned at the step, and its update three weeks on', as
   });
   await page.getByRole('group', { name: 'Program update' }).getByRole('button', { name: 'Update program' }).click();
   await expect(page.getByRole('group', { name: 'Program update' })).toHaveCount(0, { timeout: 1500 });
-  await expect(page.getByRole('status').filter({ hasText: 'Program updated' })).toBeVisible();
+  const toast = page.getByRole('status').filter({ hasText: /^Program updated · .+ a week/ });
+  await expect(toast).toBeVisible();
+  await page.screenshot({ path: info.outputPath('program-updated-toast.png') });
   await page.waitForTimeout(5000); // the slow write lands
+  // Undo: the old program and its card come back.
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('group', { name: 'Program update' })).toBeVisible();
+  await page.waitForTimeout(5000);
+  await page.getByRole('group', { name: 'Program update' }).getByRole('button', { name: 'Update program' }).click();
+  await page.waitForTimeout(5000);
   await page.reload();
   await goto(page, 'Today');
   await expect(page.getByRole('heading', { name: /Today/ }).first()).toBeVisible();

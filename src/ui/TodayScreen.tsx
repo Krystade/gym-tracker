@@ -409,7 +409,8 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   // Owner decision 2: at a 3-week block boundary, the program offers to step toward his ranges (never by itself).
   const ctx = useMemo(() => (available ? { available, include: gyms.active!.include } : {}), [available, gyms.active]);
   const [updateTaps, setUpdateTaps] = useState(0);
-  const [replaced, setReplaced] = useState<Program | null>(null);
+  // Accepted program update (owner pick C, 2026-12-12): the toast above the tabs, like Remove's, with Undo for 8 s.
+  const [replaced, setReplaced] = useState<{ was: Program; ups: string } | null>(null);
   useEffect(() => { if (!replaced) return; const t = setTimeout(() => setReplaced(null), 8000); return () => clearTimeout(t); }, [replaced]);
   const update = useProgramUpdate({ owner, program: date === today ? programs.program : null, entries: store.entries, body: body.days, profile, today, ctx, keptRest: undefined, taps: updateTaps });
 
@@ -569,8 +570,14 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       {light && <LightWeekLine to={light.to} today={today} onEnd={() => { endLight(owner, store.entries, date); snoozeDeload(owner, today); setDeloadTaps((n) => n + 1); }} />}
       {offerDeload && sys && <DeloadPrompt s={sys} onStart={() => { startLight(owner, today); setDeloadTaps((n) => n + 1); }} onLater={() => { snoozeDeload(owner, today); setDeloadTaps((n) => n + 1); }} />}
       {date === today && update && programs.program && <ProgramUpdateCard owner={owner} program={programs.program} update={update}
-        onUpdate={(next) => { setReplaced(programs.program); void programs.save(next); }} onLater={() => setUpdateTaps((n) => n + 1)} />}
-      {replaced && <p className="undo-note" role="status">Program updated. <button className="mini" onClick={() => { void programs.save(replaced); setReplaced(null); }}>Undo</button></p>}
+        onUpdate={(next) => {
+          const ups = update.moves.filter((x) => x.now > x.was).map((x) => `${x.muscle} ${Math.round(x.now)}`).join(', ');
+          setReplaced({ was: programs.program!, ups }); void programs.save(next);
+        }} onLater={() => setUpdateTaps((n) => n + 1)} />}
+      {replaced && !removed && !finished && (
+        <p className="remove-toast" role="status"><span>Program updated{replaced.ups && ` · ${replaced.ups} a week`}</span>
+          <button type="button" className="mini" onClick={() => { void programs.save(replaced.was); setReplaced(null); }}>Undo</button></p>
+      )}
       {/* A session that closed while the app was away: one line, into History at that day (seen once opened). */}
       {lastUnseen && <LastWorkoutLine entries={store.entries} date={lastUnseen} today={today} profile={profile}
         onOpen={() => { markFinished(owner, lastUnseen, { seen: true }); setFinishRev((n) => n + 1); onOpenDay?.(lastUnseen); }} />}
