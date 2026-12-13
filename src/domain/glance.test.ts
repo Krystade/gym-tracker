@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './analytics';
 import {
-  badgeCount, behindMuscles, calendarEvents, DEFAULT_MINUTES, gymDueToday, gymTitle, PHOTO_TITLE, photoDueDates, plannedToday, usualLength, usualStart,
+  badgeCount, behindMuscles, calendarEvents, DEFAULT_MINUTES, gymDueToday, gymTitle, PHOTO_MARGIN, PHOTO_TITLE, photoDueDates, photoStart, plannedToday, usualLength, usualStart,
   type CalIn, type PlanIn,
 } from './glance';
 import { parseEvents, CAL_DAYS } from './ics';
 import { MUSCLES, type Muscle } from './muscles';
 import { photoDayDue, type PhotoMeta } from './photos';
+import { localSun } from './sun';
 import { defaultProfile, type Profile, type Tier } from './profile';
 import type { Program, Slot } from './program';
 import type { SetEntry } from './types';
@@ -124,6 +125,18 @@ describe('a gym day’s title', () => {
   });
 });
 
+describe('photoStart', () => {
+  const sun = { rise: 6 * 60 + 49, set: 16 * 60 + 44 };
+  it('keeps his usual start inside the light, else the nearer edge to the quarter hour inside it', () => {
+    expect(photoStart(9 * 60, sun)).toBe(9 * 60);
+    expect(photoStart(15 * 60 + 45, sun)).toBe(15 * 60 + 45); // ends 16:00, 44 min before sunset
+    expect(photoStart(18 * 60, sun)).toBe(15 * 60 + 45); // last start: 16:44 − 30 − 15 = 15:59 → 15:45
+    expect(photoStart(5 * 60, sun)).toBe(7 * 60 + 30); // first start: 06:49 + 30 = 07:19 → 07:30
+    expect(photoStart(18 * 60, null)).toBe(18 * 60); // no place for the zone: his usual start
+    expect(photoStart(12 * 60, { rise: 11 * 60 + 50, set: 12 * 60 + 40 })).toBe(12 * 60 + 15); // too short a day: midday
+  });
+});
+
 describe('calendarEvents', () => {
   // Three weeks of Monday/Wednesday/Friday at 17:00 UTC.
   const days = ['2026-11-16', '2026-11-18', '2026-11-20', '2026-11-23', '2026-11-25', '2026-11-27', '2026-11-30', '2026-12-02', '2026-12-04', '2026-12-07'];
@@ -162,6 +175,21 @@ describe('calendarEvents', () => {
     const thisWeek = gym.filter((e) => e.date < '2026-12-14').length;
     expect(thisWeek).toBeLessThanOrEqual(2); // goal 3, Monday done
     expect(new Set(gym.map((e) => e.date)).size).toBe(gym.length);
+  });
+  it('photo days move into daylight (owner): an evening habit comes forward to end 30 minutes before sunset', () => {
+    // 01:00 UTC the next day is 17:00 that evening in Los Angeles, after a December sunset (about 16:45).
+    const evening = days.flatMap((d) => sets(d, 'Barbell Curl', 3, 1).map((e) => ({ ...e, loggedAt: new Date(Date.parse(e.loggedAt!) + 864e5).toISOString() })));
+    const ph = calendarEvents(input({ entries: evening, tz: 'America/Los_Angeles' })).filter((e) => e.kind === 'photo');
+    expect(ph.length).toBeGreaterThan(0);
+    for (const e of ph) {
+      const sun = localSun(e.date, 'America/Los_Angeles')!;
+      const [h, mm] = e.at.split(':').map(Number);
+      expect(h * 60 + mm + 15).toBeLessThanOrEqual(sun.set - PHOTO_MARGIN);
+      expect(h * 60 + mm + 15).toBeGreaterThan(sun.set - PHOTO_MARGIN - 15);
+    }
+    // A morning habit in daylight stays as it is: 17:00 UTC is 09:00 there.
+    const morning = calendarEvents(input({ tz: 'America/Los_Angeles' })).filter((e) => e.kind === 'photo');
+    expect(morning.every((e) => e.at === '09:00')).toBe(true);
   });
   it('off photos and an empty log still plan, never throw', () => {
     expect(() => calendarEvents({ ...planIn([]), photos: [], photoEvery: 0 })).not.toThrow();

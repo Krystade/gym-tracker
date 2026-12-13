@@ -10,6 +10,7 @@ import { readinessPlanned, slotVolume } from './learn/schedule';
 import { sizing } from './learn/session';
 import { MUSCLES, type Muscle } from './muscles';
 import { photoDayDue, type PhotoMeta } from './photos';
+import { localSun } from './sun';
 import { targetFor, type Profile } from './profile';
 import { quickDay, type BuildContext, type DayPlan, type Program, type Slot } from './program';
 import { exerciseNames } from './stats';
@@ -124,6 +125,22 @@ export function behindMuscles(done: Vol, profile: Profile, works: Vol | null): M
 }
 export const gymTitle = (ms: readonly Muscle[]): string => (ms.length ? `Gym · ${ms.map((m) => m.toLowerCase()).join(', ')} behind` : 'Gym');
 export const PHOTO_TITLE = 'Progress photo due';
+/** Daylight kept either side of a photo day's 15 minutes: they start this long after sunrise and end this long before sunset. */
+export const PHOTO_MARGIN = 30;
+export const PHOTO_MINS = 15;
+
+/**
+ * A photo day's start (owner, 2026-12-12: before sunset, so the photos get daylight): his usual start when it sits in the day's
+ * light (PHOTO_MARGIN after sunrise to PHOTO_MARGIN before sunset, its 15 minutes included), else the nearer edge of that, to
+ * the quarter hour inside it. `sun`: localSun's; null (a zone with no place, or no sunset) keeps his usual start.
+ */
+export function photoStart(usual: number, sun: { rise: number; set: number } | null): number {
+  if (!sun) return usual;
+  const first = Math.ceil((sun.rise + PHOTO_MARGIN) / 15) * 15;
+  const last = Math.floor((sun.set - PHOTO_MARGIN - PHOTO_MINS) / 15) * 15;
+  if (first > last) return Math.round((sun.rise + sun.set) / 2 / 15) * 15;
+  return Math.min(last, Math.max(first, usual));
+}
 
 export interface CalIn extends PlanIn {
   photos: readonly PhotoMeta[]; photoEvery: number; photoSnoozed?: string;
@@ -131,15 +148,17 @@ export interface CalIn extends PlanIn {
 
 /**
  * The feed's events, today and the CAL_DAYS − 1 days after it, all timed (the iPhone's lock-screen calendar widget skips all-day
- * events): each photo day, 15 minutes with an alert, and each planned gym day, at his usual start, as long as his sessions run.
+ * events): each photo day, 15 minutes with an alert, at his usual start moved into daylight (photoStart), and each planned gym
+ * day, at his usual start, as long as his sessions run.
  * Gym days come from the week plan, this week's from today with today's sets in, each later week's planned from its Monday.
  */
 export function calendarEvents(i: CalIn): CalEvent[] {
   const { today } = i;
   const end = addDays(today, CAL_DAYS);
   const starts = startsOf(i.entries, today, i.tz);
-  const at = (d: string) => hhmm(usualStart(starts, d, today) ?? DEFAULT_START);
-  const out: CalEvent[] = photoDueDates(i.photos, today, i.photoEvery, i.photoSnoozed).map((date) => ({ kind: 'photo', date, at: at(date), mins: 15, title: PHOTO_TITLE, alarm: true }));
+  const usual = (d: string) => usualStart(starts, d, today) ?? DEFAULT_START;
+  const out: CalEvent[] = photoDueDates(i.photos, today, i.photoEvery, i.photoSnoozed)
+    .map((date) => ({ kind: 'photo', date, at: hhmm(photoStart(usual(date), localSun(date, i.tz))), mins: PHOTO_MINS, title: PHOTO_TITLE, alarm: true }));
   const mins = usualLength(i.entries, today);
   for (let from = today; from < end; from = addDays(weekStart(from), 7)) {
     const r = planOf({ ...i, today: from });
@@ -149,7 +168,7 @@ export function calendarEvents(i: CalIn): CalEvent[] {
       if (d.date >= end) break;
       if (!d.train) continue;
       const works = d.session?.slots.length ? slotVolume(d.session.slots) : null;
-      out.push({ kind: 'gym', date: d.date, at: at(d.date), mins, title: gymTitle(behindMuscles(done, i.profile, works && Object.keys(works).length ? works : null)) });
+      out.push({ kind: 'gym', date: d.date, at: hhmm(usual(d.date)), mins, title: gymTitle(behindMuscles(done, i.profile, works && Object.keys(works).length ? works : null)) });
       for (const [m, x] of Object.entries(works ?? {}) as [Muscle, number][]) done[m] = (done[m] ?? 0) + x * (d.light ? 0.5 : 1);
     }
   }
