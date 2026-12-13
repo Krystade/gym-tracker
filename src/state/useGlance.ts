@@ -37,6 +37,7 @@ function inputOf(d: GlanceData): CalIn {
   return {
     entries: d.entries, body: d.body, program: d.program, plans: d.plans, profile: d.profile, quick, today: d.today, tz: ZONE,
     tapped: tappedLight(owner), photos: d.photos, photoEvery: photoEvery(owner), photoSnoozed: photoDaySnoozed(owner),
+    nowMin: (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })(),
   };
 }
 

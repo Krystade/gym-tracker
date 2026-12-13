@@ -144,6 +144,8 @@ export function photoStart(usual: number, sun: { rise: number; set: number } | n
 
 export interface CalIn extends PlanIn {
   photos: readonly PhotoMeta[]; photoEvery: number; photoSnoozed?: string;
+  /** Now, minutes after local midnight: today's photo slot already over moves to tomorrow (it's still due then). */
+  nowMin?: number;
 }
 
 /**
@@ -157,8 +159,13 @@ export function calendarEvents(i: CalIn): CalEvent[] {
   const end = addDays(today, CAL_DAYS);
   const starts = startsOf(i.entries, today, i.tz);
   const usual = (d: string) => usualStart(starts, d, today) ?? DEFAULT_START;
-  const out: CalEvent[] = photoDueDates(i.photos, today, i.photoEvery, i.photoSnoozed)
-    .map((date) => ({ kind: 'photo', date, at: hhmm(photoStart(usual(date), localSun(date, i.tz))), mins: PHOTO_MINS, title: PHOTO_TITLE, alarm: true }));
+  const photoAt = (d: string) => photoStart(usual(d), localSun(d, i.tz));
+  let photoDays = photoDueDates(i.photos, today, i.photoEvery, i.photoSnoozed);
+  // Opened after today's slot (after dark, say): today's photos are still due tomorrow, and the rest follow from there.
+  if (photoDays[0] === today && i.nowMin != null && i.nowMin >= photoAt(today) + PHOTO_MINS) {
+    photoDays = photoDueDates(i.photos, addDays(today, 1), i.photoEvery, i.photoSnoozed, CAL_DAYS - 1);
+  }
+  const out: CalEvent[] = photoDays.map((date) => ({ kind: 'photo', date, at: hhmm(photoAt(date)), mins: PHOTO_MINS, title: PHOTO_TITLE, alarm: true }));
   const mins = usualLength(i.entries, today);
   for (let from = today; from < end; from = addDays(weekStart(from), 7)) {
     const r = planOf({ ...i, today: from });

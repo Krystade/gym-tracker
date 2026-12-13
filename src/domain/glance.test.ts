@@ -191,6 +191,15 @@ describe('calendarEvents', () => {
     const morning = calendarEvents(input({ tz: 'America/Los_Angeles' })).filter((e) => e.kind === 'photo');
     expect(morning.every((e) => e.at === '09:00')).toBe(true);
   });
+  it('opened after today’s photo slot: today’s photos go to tomorrow, the rest every `every` days from there', () => {
+    const due = (nowMin?: number) => calendarEvents(input({ photos: [photo('2026-11-25')], nowMin })).filter((e) => e.kind === 'photo');
+    expect(due().map((e) => e.date)).toEqual(['2026-12-09', '2026-12-16']); // 17:00 slot, no clock: as before
+    expect(due(16 * 60).map((e) => e.date)).toEqual(['2026-12-09', '2026-12-16']); // before the slot
+    expect(due(17 * 60 + 14).map((e) => e.date)).toEqual(['2026-12-09', '2026-12-16']); // during it
+    expect(due(17 * 60 + 15).map((e) => e.date)).toEqual(['2026-12-10', '2026-12-17']); // over
+    // Not due today: the clock changes nothing.
+    expect(calendarEvents(input({ photos: [photo('2026-12-05')], nowMin: 23 * 60 })).filter((e) => e.kind === 'photo').map((e) => e.date)).toEqual(['2026-12-12', '2026-12-19']);
+  });
   it('off photos and an empty log still plan, never throw', () => {
     expect(() => calendarEvents({ ...planIn([]), photos: [], photoEvery: 0 })).not.toThrow();
     expect(calendarEvents({ ...planIn([]), photos: [], photoEvery: 0 }).every((e) => e.kind === 'gym')).toBe(true);
