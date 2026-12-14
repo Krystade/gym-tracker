@@ -169,12 +169,12 @@ describe('nextSet (item 11: owner, 2026-10-23)', () => {
     expect(n.reps).toBeGreaterThan(4);
     expect(n.why).toMatch(/^Lighter for/);
     // Pain, even with reps on plan: lighter still, and it says so.
-    const pain = { ...s(day, 'DB Curl', 30, 11, ['pain']), rir: 1, painSeverity: 1 };
+    const pain = { ...s(day, 'DB Curl', 30, 11, ['pain']), rir: 1, painSeverity: 1 as SetEntry['painSeverity'] };
     const p = at(log, [pain])!;
     expect(p.weight).toBeLessThan(30);
     expect(p.why).toContain('hurt');
     // A tingle isn't pain to any plan.
-    expect(at(log, [{ ...pain, painSeverity: 0 }])!.weight).toBe(30);
+    expect(at(log, [{ ...pain, painSeverity: 0 as SetEntry['painSeverity'] }])!.weight).toBe(30);
   });
   it('with a learned drop, the last set’s reps less it', () => {
     // Eight sessions of 12, 10, 8: his sets drop about 2.
