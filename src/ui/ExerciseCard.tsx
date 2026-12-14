@@ -385,7 +385,7 @@ function LiftCard({ exercise, date, today: realToday = date, store, settings, on
       </ol>
       {next && !editing && (
         <p className="next-set" aria-label={next.extra ? 'Extra set' : 'Next set'}>
-          <span className="next-set-label">{next.extra ? 'Extra set' : 'Next set'}</span> {next.reps}{sug.unit}{fmtLoad(next.weight)}
+          <span className="next-set-label">{next.extra ? 'Extra set' : 'Next set'}</span> {next.reps}{sug.unit || (next.reps === 1 ? ' rep' : ' reps')}{fmtLoad(next.weight)}
           <span className="target-warm muted">{next.why}</span>
         </p>
       )}

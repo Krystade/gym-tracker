@@ -21,15 +21,18 @@ export const NEXT = 'Next: ';
  */
 export function upNext(o: { exercise: string; entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined;
   left: readonly string[]; round?: readonly string[]; on?: string }): string {
-  const { done, more } = counts(o);
+  const { more } = counts(o);
   const again = roundStart(o) ?? (more(o.exercise) ? o.exercise : undefined);
-  if (again) return setNext(again, done(again) + 1);
-  if (o.on && !sameExercise(o.on, o.exercise) && more(o.on)) return setNext(o.on, done(o.on) + 1);
+  if (again) return setNext(again, rows(o, again) + 1);
+  if (o.on && !sameExercise(o.on, o.exercise) && more(o.on)) return setNext(o.on, rows(o, o.on) + 1);
   // Another variation of this lift, or of one worked today, would be the same exercise twice (owner, 2026-12-07): never next.
   const today = [o.exercise, ...o.entries.filter((e) => e.date === o.date && isWorking(e)).map((e) => e.exercise)];
   const next = o.left.find((l) => !sameExercise(l, o.exercise) && !o.round?.some((r) => sameExercise(r, l)) && more(l) && !variationIn(l, today));
   return next ? `${NEXT}${next}` : PLAN_DONE;
 }
+
+/** The set's number as the card numbers its rows: every set of the lift today, warm-ups too (owner, 2026-12-13: "Set 2 next" under row 3). */
+const rows = (o: Day, lift: string) => o.entries.filter((e) => e.date === o.date && sameExercise(e.exercise, lift)).length;
 
 type Day = { entries: readonly SetEntry[]; date: string; planned: (exercise: string) => number | null | undefined };
 function counts(o: Day) {

@@ -13,11 +13,11 @@ const sets = (exercise: string, n: number) => Array.from({ length: n }, () => se
 const plan = (counts: Record<string, number>) => (ex: string) => counts[ex] ?? null;
 
 describe('upNext', () => {
-  it('a test under 5 reps is not one of the plan’s sets: a test single and 2 working sets of 3 planned is set 3 next', () => {
+  it('a test under 5 reps is not one of the plan’s sets: a test single and 2 working sets of 3 planned is still set 3 of the plan, and the bar numbers it as the card’s 4th row', () => {
     const entries = [{ ...set('DB Curl', ['test']), reps: 1 }, ...sets('DB Curl', 2)];
-    expect(upNext({ exercise: 'DB Curl', entries, date: D, planned: plan({ 'DB Curl': 3 }), left: ['DB Curl'] })).toBe('DB Curl · set 3 next');
+    expect(upNext({ exercise: 'DB Curl', entries, date: D, planned: plan({ 'DB Curl': 3 }), left: ['DB Curl'] })).toBe('DB Curl · set 4 next');
     // 4 reps: still a strength reading only.
-    expect(upNext({ exercise: 'DB Curl', entries: [{ ...entries[0], reps: 4 }, ...entries.slice(1)], date: D, planned: plan({ 'DB Curl': 3 }), left: ['DB Curl'] })).toBe('DB Curl · set 3 next');
+    expect(upNext({ exercise: 'DB Curl', entries: [{ ...entries[0], reps: 4 }, ...entries.slice(1)], date: D, planned: plan({ 'DB Curl': 3 }), left: ['DB Curl'] })).toBe('DB Curl · set 4 next');
   });
 
   it('a test of 5+ reps is one of the plan’s sets (owner, 2026-11-30): a test of 5 and 2 working sets of 3 planned is the plan done', () => {
@@ -62,9 +62,9 @@ describe('upNext', () => {
     expect(upNext({ exercise: 'Hammer Curl', entries, date: D, planned: plan({ 'Leg Press': 3 }), left: ['Leg Press'] })).toBe('Hammer Curl · set 7 next');
   });
 
-  it('counts working sets only: warm-ups, partials and other days don’t move the count', () => {
+  it('the plan counts working sets, the number is the card’s row: warm-ups and partials number, other days don’t', () => {
     const entries = [set('Cable Pushdown', ['warmup']), set('Cable Pushdown', ['partial']), set('Cable Pushdown', [], '2026-10-19'), ...sets('Cable Pushdown', 2)];
-    expect(upNext({ exercise: 'Cable Pushdown', entries, date: D, planned: plan({ 'Cable Pushdown': 4 }), left: ['Cable Pushdown'] })).toBe('Cable Pushdown · set 3 next');
+    expect(upNext({ exercise: 'Cable Pushdown', entries, date: D, planned: plan({ 'Cable Pushdown': 4 }), left: ['Cable Pushdown'] })).toBe('Cable Pushdown · set 5 next');
   });
 
   it('a superset’s round ended: the round starts again on its first lift with sets left', () => {

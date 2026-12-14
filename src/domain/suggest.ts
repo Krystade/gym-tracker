@@ -7,7 +7,8 @@ import { startEstimate, type StartEstimate } from './start';
 import { tagsOf } from './learn/tags';
 import { bodyShare } from './learn/bodyweight';
 import { fmtWeight } from './format';
-import { testCounts, type SetEntry } from './types';
+import { hurts, testCounts, type SetEntry } from './types';
+import { oneRm, weightForReps } from './estimators';
 import { addDays } from './analytics';
 import { coreBefore, decay, logBefore } from './learn';
 import { liftKey } from './ids';
@@ -257,6 +258,22 @@ export function nextSet(entries: readonly SetEntry[], exercise: string, date: st
   const u = s.unit;
   const n = last.reps;
   const out = (reps: number, why: string): NextSet => ({ weight: last.weight, reps, extra, learned: learned != null, why });
+  // Fell far short of the plan (60 % of its reps or less), or hurt (owner, 2026-12-13: 135 x 5 at 0 in reserve with elbow pain, then "3 @ 135"): drop the
+  // weight to one the set's own e1RM (its reps plus its reserve) says gives the planned reps after the usual drop; 10 % less again
+  // for pain. Down the lift's ladder, else 5 lb steps.
+  const want = sameWeight && i < s.perSet!.length ? s.perSet![i] : s.reps;
+  const hurt = hurts(last);
+  if (!u && last.weight > 0 && (hurt || base <= want * 0.6)) {
+    const e = oneRm('epley', last.weight, last.reps + (rir ?? 0));
+    if (e) {
+      const raw = weightForReps('epley', e, want + d) * (hurt ? 0.9 : 1);
+      const ladder = ladderOf(logBefore(entries, addDays(date, 1)), exercise);
+      const w = ladder ? floorRung(ladder, raw) : Math.floor(raw / 5) * 5;
+      if (w > 0 && w < last.weight) return { weight: w, reps: want, extra, learned: learned != null,
+        why: hurt ? `Lighter for ${want}. That set hurt: drop the weight, and stop before the pain.`
+          : `Lighter for ${want}. ${n} reps was well short of the plan, so drop the weight to get your reps back.` };
+    }
+  }
   if (rir != null && rir >= RAISE_RIR && n < top) return out(n + 1, `Aim for ${n + 1}. You had 4+ left last set.`);
   if (rir != null && rir >= HOLD_RIR && base < n) return out(n, rir >= RAISE_RIR ? `${n} again. You had 4+ left, and ${n} is the top of your range.` : `${n} again. You had ${rir} left last set.`);
   if (base >= n) return out(base, learned != null ? `${n}${u} again. Your reps usually hold set to set.` : plan > 0 ? `${n}${u} again.` : `${n}${u} again, as your last set.`);

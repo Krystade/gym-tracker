@@ -160,6 +160,22 @@ describe('nextSet (item 11: owner, 2026-10-23)', () => {
     // A single or a triple still isn't a set to aim from.
     expect(at(oct12, [s(day, 'DB Curl', 40, 3, ['test'])])).toBeNull();
   });
+  it('far short of the plan, or a set that hurt, drops the weight (owner, 2026-12-13: 135 × 5 at RIR 0 with elbow pain, then "3 @ 135")', () => {
+    const days = ['2026-09-01', '2026-09-04', '2026-09-08', '2026-09-11', '2026-09-15', '2026-09-18', '2026-09-22', '2026-09-25'];
+    const log = days.flatMap((d) => [s(d, 'DB Curl', 30, 12), s(d, 'DB Curl', 30, 11), s(d, 'DB Curl', 30, 10)]);
+    const short = { ...s(day, 'DB Curl', 30, 4), rir: 0 };
+    const n = at(log, [short])!;
+    expect(n.weight).toBeLessThan(30);
+    expect(n.reps).toBeGreaterThan(4);
+    expect(n.why).toMatch(/^Lighter for/);
+    // Pain, even with reps on plan: lighter still, and it says so.
+    const pain = { ...s(day, 'DB Curl', 30, 11, ['pain']), rir: 1, painSeverity: 1 };
+    const p = at(log, [pain])!;
+    expect(p.weight).toBeLessThan(30);
+    expect(p.why).toContain('hurt');
+    // A tingle isn't pain to any plan.
+    expect(at(log, [{ ...pain, painSeverity: 0 }])!.weight).toBe(30);
+  });
   it('with a learned drop, the last set’s reps less it', () => {
     // Eight sessions of 12, 10, 8: his sets drop about 2.
     const days = ['2026-09-01', '2026-09-04', '2026-09-08', '2026-09-11', '2026-09-15', '2026-09-18', '2026-09-22', '2026-09-25'];

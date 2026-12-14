@@ -34,7 +34,7 @@ test('the card lists each set’s target and the rule, and each set’s Reps sta
     await card.getByRole('button', { name: /^Add set/ }).click();
     await expect(rows).toHaveCount(i);
     await expect(reps).toHaveValue(next);
-    await expect(card.getByLabel(label)).toContainText(`${label} ${next} @ 120 lb`);
+    await expect(card.getByLabel(label)).toContainText(`${label} ${next} reps @ 120 lb`);
   }
 });
 
@@ -59,10 +59,10 @@ test('a test single is never the target, and the next set comes from what was ju
   await expect(card.getByLabel('Next set')).toHaveCount(0);
   await reps.fill('9');
   await card.getByRole('button', { name: /^Add set/ }).click();
-  await expect(card.getByLabel('Next set')).toContainText('Next set 7 @ 35 lb');
+  await expect(card.getByLabel('Next set')).toContainText('Next set 7 reps @ 35 lb');
   await expect(reps).toHaveValue('7');
   await card.getByRole('button', { name: /^Add set/ }).click();
-  await expect(card.getByLabel('Extra set')).toContainText('Extra set 7 @ 35 lb');
+  await expect(card.getByLabel('Extra set')).toContainText('Extra set 7 reps @ 35 lb');
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: 'screenshots/r29-next-set.png' });
 });
