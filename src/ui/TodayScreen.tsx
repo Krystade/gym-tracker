@@ -553,7 +553,7 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
       )}
       {programs.program && plan && hasPlan && !summary && (
         <TodayPlan program={programs.program} plan={plan} entries={store.entries} past={date < today} open={open} onToggle={() => setPlanOpen(!open)} onEdit={onOpenProgram}
-          buildQuick={(fits) => quickDay(profile, store.entries, date, fits, available ? { available, include: gyms.active!.include } : {})}
+          buildQuick={(fits) => quickDay(profile, store.entries, date, fits, { keepDone: true, ...(available && { available, include: gyms.active!.include }) })}
           onChange={(p) => void programs.savePlan(p)} onOpen={goTo} onSwap={setSwapFor} loadFor={loadFor} rangeFor={settings.get} keptRest={(ex) => settings.get(ex).rest} restDelta={restDelta}
           pairs={date === today ? pairs : []} onSwapPair={pairActs.swap} onPairNotToday={pairActs.notToday} />
       )}

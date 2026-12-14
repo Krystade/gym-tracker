@@ -6,7 +6,7 @@ import { daySets, perLog, sameExercise } from './stats';
 import { addDays } from './analytics';
 import { hurts, type SetEntry } from './types';
 import { PROGRAM_LIFTS } from './catalog';
-import { CARDIO_TARGETS, cardioSlots, cardioTierOf, pickMachine, weeklyCardioMinutes } from './cardio';
+import { CARDIO_TARGETS, cardioSlots, cardioTierOf, isCardio, pickMachine, weeklyCardioMinutes } from './cardio';
 import { weekStart } from './analytics';
 import { perSessionForMinutes } from './timing';
 import { groupVariations, liftDone, preferVariations, variationIn } from './variation';
@@ -85,7 +85,8 @@ export const PREFERENCE: Record<Muscle, string[]> = {
 export const DEFAULT_PICK: Record<Muscle, string> = Object.fromEntries(MUSCLES.map((m) => [m, PREFERENCE[m][0]])) as Record<Muscle, string>;
 
 /** `available`: what the gym can do. `include`: lifts the user added to the gym — they know them. */
-export interface BuildContext { available?: Set<string>; include?: string[] }
+/** `keepDone` (quickDay): today's sets so far stay in the day, as Flex re-picked mid-session does. */
+export interface BuildContext { available?: Set<string>; include?: string[]; keepDone?: boolean }
 
 /** Every logged spelling's score as of `today`, in the order first logged: one pass per log array and day, for every muscle. */
 const scoresOf = perLog(() => new Map<string, Map<string, number>>());
@@ -417,6 +418,11 @@ function rotationFrom(lately: Lately[], m: Muscle, ctx: BuildContext): string[] 
  * Which lift: rotationOf (the lifts he does for it, least recently done first), then `candidates` as before. One variation of an
  * exercise in the day (owner, 2026-12-07): each of his lifts stands for its variations (rotationOf), the rest are ordered so the
  * one done last comes first, and a lift is passed over while another variation of it is in the day.
+ *
+ * With `keepDone`, sets done today stay (owner, 2026-12-13: "when I have some sets done and I adjust flex, I don't ever want the sets I've already
+ * done removed from the plan or not taken into account"): every lift with working sets today is in the day with at least those
+ * sets, first; they count toward the week's muscles; and `fits` sees only what is left to do, so the minutes or sets asked for
+ * are what's still to come.
  */
 export function quickDay(profile: Profile, entries: SetEntry[], date: string, fits: (slots: Slot[]) => boolean, ctx: BuildContext = {}): Slot[] {
   const monday = weekStart(date);
@@ -428,6 +434,14 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
       if (e.date >= monday) achieved[m] += f;
       if (f > 0 && e.date > (last.get(m) ?? '')) last.set(m, e.date);
     }
+  }
+  // Today's working sets so far, by lift (cardio aside): they stay in the day and count toward the week.
+  const doneToday = new Map<string, number>();
+  for (const e of entries) {
+    if (!ctx.keepDone || e.date !== date || !isWorking(e) || isCardio(e.exercise)) continue;
+    const k = [...doneToday.keys()].find((x) => sameExercise(x, e.exercise)) ?? e.exercise;
+    doneToday.set(k, (doneToday.get(k) ?? 0) + 1);
+    if (date >= monday) for (const [m, f] of Object.entries(muscleVector(e.exercise) ?? {}) as [Muscle, number][]) achieved[m] += f;
   }
   const lately = liftsLately(entries, date);
   const lastDone = liftDone(entries, date);
@@ -444,12 +458,14 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
     score(b, bound) - score(a, bound) || lag(b, bound) - lag(a, bound) || (last.get(a) ?? '').localeCompare(last.get(b) ?? '');
   /** Below half its weekly minimum: what the cascade fills. */
   const underHalf = (m: Muscle) => boundOf(m, 0) > 0 && achieved[m] < boundOf(m, 0) / 2 - 1e-9;
-  const day = new Map<string, number>();
+  const day = new Map<string, number>(doneToday);
   // Cardio at priority 1–2 that's behind for the week: its shortfall, 10–20 minutes, if it fits.
   const tier = cardioTierOf(profile), short = CARDIO_TARGETS[tier][0] - weeklyCardioMinutes(entries.filter((e) => e.date < date), weekStart(date));
   const m0 = tier <= 2 && short > 0 ? pickMachine(entries, date, (n) => !ctx.available || ctx.available.has(n)) : null;
   let cardio: Slot[] = m0 ? [cardioSlot(m0, Math.min(20, Math.max(10, Math.round(short / 5) * 5)))] : [];
   if (cardio.length && !fits(cardio)) cardio = [];
+  /** What's left to do: each lift's sets less those done today. */
+  const left = () => slots().map((x) => ({ ...x, sets: x.sets - (doneToday.get(x.exercise) ?? 0) })).filter((x) => x.sets > 0);
   const lifts = () => [...day].map(([exercise, sets]) => { const st = defaultSettings(exercise, undefined, goalOf(profile)); return { exercise, sets, repMin: st.repMin, repMax: st.repMax }; });
   const slots = () => [...lifts(), ...cardio];
   for (;;) {
@@ -467,10 +483,11 @@ export function quickDay(profile: Profile, entries: SetEntry[], date: string, fi
     const ex = cands.get(m)!.find((c) => (day.get(c) ?? 0) + UNIT <= MAX_SETS_PER_DAY && !variationIn(c, day.keys()));
     if (!ex) { done.add(m); continue; }
     day.set(ex, (day.get(ex) ?? 0) + UNIT);
-    if (!fits(slots())) { day.set(ex, day.get(ex)! - UNIT); if (!day.get(ex)) day.delete(ex); break; }
+    if (!fits(left())) { day.set(ex, day.get(ex)! - UNIT); if (!day.get(ex)) day.delete(ex); break; }
     for (const [mm, f] of Object.entries(muscleVector(ex) ?? {}) as [Muscle, number][]) achieved[mm] += f * UNIT;
   }
-  return [...lifts().sort((a, b) => bestTier(a.exercise, profile) - bestTier(b.exercise, profile) || b.sets - a.sets), ...cardio];
+  const doneFirst = (x: string) => (doneToday.has(x) ? 0 : 1);
+  return [...lifts().sort((a, b) => doneFirst(a.exercise) - doneFirst(b.exercise) || bestTier(a.exercise, profile) - bestTier(b.exercise, profile) || b.sets - a.sets), ...cardio];
 }
 
 /** A day's size in sets, as a Flex day built to sets counts it: every lift set, and a cardio slot as 1 (its `sets`). */

@@ -47,6 +47,21 @@ describe('quickDay', () => {
     const after = quickDay(defaultProfile(), [...allTrained(), s(TODAY, base[0].exercise), s(TODAY, base[0].exercise)], TODAY, upTo(8));
     expect(after).toEqual(base);
   });
+  it('keepDone: sets done today stay in the day, count for the week, and the size asked is what is left (owner, 2026-12-13)', () => {
+    const base = quickDay(defaultProfile(), allTrained(), TODAY, upTo(8));
+    // Two sets of a lift the plan wouldn't pick now: it stays, first, with at least those 2.
+    const other = 'Hip Thrust';
+    expect(base.some((x) => x.exercise === other)).toBe(false);
+    const log = [...allTrained(), s(TODAY, other), s(TODAY, other)];
+    const kept = quickDay(defaultProfile(), log, TODAY, upTo(8), { keepDone: true });
+    expect(kept[0]).toMatchObject({ exercise: other });
+    expect(kept[0].sets).toBeGreaterThanOrEqual(2);
+    // The 8 asked for are on top of the 2 done.
+    expect(kept.reduce((a, x) => a + x.sets, 0) - 2).toBeLessThanOrEqual(8);
+    expect(kept.reduce((a, x) => a + x.sets, 0)).toBeGreaterThan(8);
+    // Without it, today's sets are left out, as before.
+    expect(quickDay(defaultProfile(), log, TODAY, upTo(8))).toEqual(base);
+  });
 });
 
 describe('a quick day and the rotation', () => {
