@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SetEntry } from '../domain/types';
 import type { DayPlan, Program } from '../domain/program';
-import { leftToDo } from './TodayPlan';
+import { leftToDo, offPlan } from './TodayPlan';
 import { foldCount } from './ExerciseCard';
 
 // Follow-up to the test-set fix (owner, 2026-10-23): a one-rep max test is strength, not one of the plan's sets.
@@ -35,5 +35,16 @@ describe('a test of 5+ reps is one of the plan’s sets (owner, 2026-11-30)', ()
   it('the folded card counts it: 3/3 with a test of 5, 2/3 with a test of 4', () => {
     expect(foldCount(testOf(5), 3)).toEqual({ complete: true, count: '3/3 sets ✓' });
     expect(foldCount(testOf(4), 3)).toEqual({ complete: false, count: '2/3 sets' });
+  });
+});
+
+describe('a lift worked today that the plan lacks joins it, done (owner, 2026-12-13)', () => {
+  const at = (exercise: string, flags: SetEntry['flags'] = []): SetEntry => ({ ...set(60, 15, flags), exercise });
+  it('its working sets count; plan lifts, swaps, warm-ups and other days don’t add a row', () => {
+    const swapped: DayPlan = { ...plan, swaps: { 'DB Curl': 'Cable Curl' } };
+    const log = [at('Overhead Cable Extension'), at('Overhead Cable Extension'), at('Overhead Cable Extension', ['warmup']),
+      at('DB Curl'), at('Cable Curl'), { ...at('Leg Press'), date: '2026-10-22' }];
+    expect(offPlan(program.days[0].slots, plan, log).map((x) => [x.exercise, x.sets])).toEqual([['Overhead Cable Extension', 2], ['Cable Curl', 1]]);
+    expect(offPlan(program.days[0].slots, swapped, log).map((x) => x.exercise)).toEqual(['Overhead Cable Extension']);
   });
 });

@@ -82,6 +82,22 @@ export function dayRestDelta(program: Program, plan: DayPlan, entries: SetEntry[
     { warmups: (ex) => warmupCount(entries, ex, plan.date), kept: keptRest, overhead: paceBefore(entries, plan.date)?.overhead ?? 0 });
 }
 
+/**
+ * Lifts worked today that the day's slots don't have (owner, 2026-12-13: 2 sets of Overhead Cable Extension left the header at 9
+ * of 11 done): each joins the plan as done, its sets counted, so no set done today goes unseen. Cardio aside (it's minutes).
+ */
+export function offPlan(slots: readonly Slot[], plan: Pick<DayPlan, 'date' | 'swaps'>, entries: readonly SetEntry[]): Slot[] {
+  const inPlan = (ex: string) => slots.some((s) => sameExercise(plan.swaps[s.exercise] ?? s.exercise, ex) || sameExercise(s.exercise, ex));
+  const out: Slot[] = [];
+  for (const e of entries) {
+    if (e.date !== plan.date || e.cardio || !doneEntry(e) || inPlan(e.exercise) || out.some((x) => sameExercise(x.exercise, e.exercise))) continue;
+    const st = defaultSettings(e.exercise, isHoldLift(e.exercise, entries as SetEntry[]));
+    const sets = entries.filter((x) => x.date === plan.date && sameExercise(x.exercise, e.exercise) && doneEntry(x)).length;
+    out.push({ exercise: e.exercise, sets, repMin: st.repMin, repMax: st.repMax });
+  }
+  return out;
+}
+
 /** `buildQuick`: a one-off day of lifts that fits, for the Flex chip (FLEX_NAME). `restDelta`: the day's (dayRestDelta). */
 export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit, onChange, onOpen, onSwap, buildQuick, loadFor, rangeFor, keptRest, restDelta: delta = DELTA, pairs = [], onSwapPair, onPairNotToday }: {
   /** Suggested supersets among today's lifts (domain/supersetPlan pairsFor), with Swap order and Not today. */
@@ -132,7 +148,10 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
     const r = rangeFor?.(target, hold) ?? (target === slot.exercise ? slot : defaultSettings(target, hold));
     return `${r.repMin}–${r.repMax}${hold ? ' s hold' : ` ${repUnit(target)}`}`;
   };
-  const live = day.slots.filter((s) => !plan.skips.includes(s.exercise));
+  const extras = offPlan(day.slots, plan, entries);
+  const extra = (slot: Slot) => extras.includes(slot);
+  const slots = [...day.slots, ...extras];
+  const live = slots.filter((s) => !plan.skips.includes(s.exercise));
   const finished = live.filter((s) => doneOf(plan.swaps[s.exercise] ?? s.exercise) >= s.sets).length;
   // The day in sets, for the bar under the header: each planned set a segment, lit once it's done (extra sets don't count).
   const total = live.reduce((n, s) => n + s.sets, 0);
@@ -169,23 +188,23 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
           <b>{n != null && <span className="ss-n">{n} · </span>}{target}</b>
           {target !== slot.exercise && <span className="muted small">for {slot.exercise}</span>}
           {/* The count rides under the name, so the name gets the width it needs. */}
-          <span className="muted small"><span className="plan-count">{skipped ? (done > 0 ? `${done}/${slot.sets} · rest skipped` : 'Skipped') : `${done}/${slot.sets}`}</span> · {slot.minutes != null
+          <span className="muted small"><span className="plan-count">{skipped ? (done > 0 ? `${done}/${slot.sets} · rest skipped` : 'Skipped') : `${done}/${slot.sets}`}</span> · {extra(slot) ? 'not in the plan' : slot.minutes != null
             ? cardioTarget(entries, target, slot.minutes, plan.date).text
             : <>{range(slot, target)}{!skipped && loadFor && <span className="plan-load">{fmtLoad(loadFor(target, slot.sets))}</span>}</>}</span>
         </button>
-        <button type="button" onClick={() => onChange({ ...plan, skips: skipped ? plan.skips.filter((x) => x !== slot.exercise) : [...plan.skips, slot.exercise] })}>
+        {extra(slot) ? <><span aria-hidden="true" /><span aria-hidden="true" /></> : <><button type="button" onClick={() => onChange({ ...plan, skips: skipped ? plan.skips.filter((x) => x !== slot.exercise) : [...plan.skips, slot.exercise] })}>
           {skipped ? 'Undo' : 'Skip'}
         </button>
-        {skipped ? <span aria-hidden="true" /> : <button type="button" onClick={() => onSwap(slot.exercise)}>Swap</button>}
+        {skipped ? <span aria-hidden="true" /> : <button type="button" onClick={() => onSwap(slot.exercise)}>Swap</button>}</>}
       </li>
     );
   };
   // Suggested supersets (owner, 2026-11-22, option A): a pair's lifts together under one bracket, in today's order, where the
   // first of them sits in the plan; "saves ~N min" only when his own timed supersets back it.
-  const slotOf = (name: string) => day.slots.find((s) => !plan.skips.includes(s.exercise) && sameExercise(plan.swaps[s.exercise] ?? s.exercise, name));
+  const slotOf = (name: string) => slots.find((s) => !plan.skips.includes(s.exercise) && sameExercise(plan.swaps[s.exercise] ?? s.exercise, name));
   const rows = () => {
     const placed = new Set<string>(), out: ReactNode[] = [];
-    for (const slot of day.slots) {
+    for (const slot of slots) {
       const target = plan.swaps[slot.exercise] ?? slot.exercise;
       const p = plan.skips.includes(slot.exercise) ? undefined : pairs.find((x) => x.lifts.some((l) => sameExercise(l, target)));
       const both = p && p.lifts.map(slotOf);
