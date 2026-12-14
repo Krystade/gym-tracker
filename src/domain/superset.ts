@@ -16,7 +16,7 @@ import type { SetEntry } from './types';
 //   inter-activity times are a mixture of log-normals). The λs add up over the day's rounds (a sequential test: Wald 1945).
 // - Which lift the round rests after isn't known: every place is equally likely (c), so the evidence is their average likelihood
 //   ratio (the place marginalised out, not picked to fit). The round's place is then the likeliest.
-// - Before the gaps, a group of lifts is a superset with P = (s + π)/(n + 1) (b): s of the n sessions he did all of them in were
+// - Before the gaps, a group of lifts is a superset with P = (s + π)/(n + 1) (b): s of the n sessions whose order offered them as a group were
 //   one (soft, as judged), pooled with his own rate π among every group the structure has offered (Jeffreys' prior, even with
 //   none), worth one session (unit information, a: Kass & Wasserman 1995). Last session's group is no different: its history
 //   carries it.

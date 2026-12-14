@@ -46,10 +46,13 @@ describe('over the research sim’s 27 lifters', () => {
       str += rate(p, 'straight', 4, 12, 100 + i);
     });
     const n = PROFILES.length;
-    // Measured at 0.74 / 0.03 / 0 (the rule it replaced: 0.79 / 0.17 / 0).
-    expect(sup / n).toBeGreaterThan(0.65);
-    expect(alt / n).toBeLessThan(0.06);
+    // Measured at 0.81 / 0.065 / 0 (with straight days held against a pair: 0.72 / 0.014; the rule before that: 0.79 / 0.17).
+    expect(sup / n).toBeGreaterThan(0.75);
+    expect(alt / n).toBeLessThan(0.08);
     expect(str).toBe(0);
+    // Each mistake costs one tap either way, so what counts is both together, at the sim's own odds once a pair alternates
+    // (mixed: superset 1/2, alternate 1/4): measured 0.15 (straight days held against it: 0.19).
+    expect((alt / n) / 3 + (2 / 3) * (1 - sup / n)).toBeLessThan(0.17);
   });
 
   it('cold, calls few alternated days supersets', () => {
@@ -104,6 +107,23 @@ describe('what it learns', () => {
     const soon = gapModel(log, addDays(FROM, 40)), late = gapModel(log, addDays(FROM, 160));
     expect(late.rest(C).sd).toBeGreaterThan(soon.rest(C).sd);
     expect(late.switch(A, B).sd).toBeGreaterThan(soon.switch(A, B).sd);
+  });
+
+  it('a pair done only as straight sets has no history as a group: it starts at his rate, not against it', () => {
+    const p = { walk: 20, set: 40, rest: 120 }, T = addDays(FROM, 40);
+    const keys = ['cable curl', 'cable pushdown'];
+    // Straight days never offered the pair as a group, so they say nothing about it as one (his rate is among groups offered).
+    expect(gapModel(simulate(p, FROM, 20, 3, only('straight')), T).prior(keys)).toBe(0.5);
+    // Alternated with full rests (offered, never a superset): still held against it.
+    expect(gapModel(simulate(p, FROM, 20, 3, only('alternate')), T).prior(keys)).toBeLessThan(0.4); // measured 0.35
+    // Supersets elsewhere and the pair only straight: one round of it today, a switch then a full rest, is found.
+    const other: Record<string, string> = { [A]: 'Lateral Raise', [B]: 'Rear Delt Fly' };
+    const log = [...simulate(p, FROM, 10, 9, only('superset')).map((e) => ({ ...e, exercise: other[e.exercise] ?? e.exercise })),
+      ...simulate(p, addDays(FROM, 20), 3, 9, only('straight'))];
+    const day = addDays(FROM, 40), at = (s: number) => new Date(Date.parse(`${day}T18:00:00Z`) + s * 1000).toISOString();
+    const set = (exercise: string, n: number, s: number): SetEntry => ({ id: `t|${n}`, date: day, seq: n, exercise, setNo: n, weight: 50, reps: 10, flags: [], source: 'app', loggedAt: at(s) });
+    const all = [...log, set(A, 1, 0), set(B, 2, 60), set(A, 3, 60 + 170)];
+    expect(pair(supersets(all, day, gapModel(all, day)))).toBe(true);
   });
 
   it('learns no switch from a group marked “Not a superset”, which counts against his rate', () => {

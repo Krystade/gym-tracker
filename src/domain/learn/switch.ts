@@ -289,8 +289,8 @@ function index(days: readonly TDay[]): Map<string, number[]> {
 }
 
 /**
- * P(the lifts `keys` are a superset) before day `upto` (exclusive), from judgments `hist`: (s + π)/(n + 1) with n the days he
- * timed all of them, s the P that day's group of them (or one holding them) was a superset, and π his rate among every group
+ * P(the lifts `keys` are a superset) before day `upto` (exclusive), from judgments `hist`: (s + π)/(n + 1) with n the days his
+ * order offered them as a group (or in one; straight sets never are), s the P that day's group of them (or one holding them) was a superset, and π his rate among every group
  * the structure offered before then (Jeffreys' prior: (Σ P + ½)/(N + 1)).
  */
 function rateFrom(days: readonly TDay[], at: Map<string, number[]>, hist: readonly Judged[][]) {
@@ -305,8 +305,11 @@ function rateFrom(days: readonly TDay[], at: Map<string, number[]>, hist: readon
     t = { idx: [], cum: [0] };
     for (const i of rare) {
       if (!keys.every((k) => days[i].lifts.has(k))) continue;
-      let p = 0;
-      for (const j of hist[i] ?? []) if (keys.every((k) => j.keys.includes(k))) p = Math.max(p, j.p);
+      // Only a day whose order offered them as a group (or in one): π is the rate among groups offered, so s/n must be too. A
+      // day of them as straight sets was never a candidate, and today's is one only because its order offered it.
+      let p = 0, offered = false;
+      for (const j of hist[i] ?? []) if (keys.every((k) => j.keys.includes(k))) { offered = true; p = Math.max(p, j.p); }
+      if (!offered) continue;
       t.idx.push(i); t.cum.push(t.cum.at(-1)! + p);
     }
     tables.set(sig, t);
