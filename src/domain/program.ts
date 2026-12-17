@@ -155,7 +155,10 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const range = (m: Muscle): [number, number] => profile.targets[profile.tiers[m]];
   const goalFor = (m: Muscle): [number, number] => opts.aims?.[m] ?? range(m);
   // The goals in fill order: the aim's lower and upper, then the range's (never below the aim: an aim above the range is his own volume).
-  const goals = (m: Muscle): number[] => { const [a, b] = goalFor(m), [lo, hi] = range(m); return [a, b, Math.max(lo, b), Math.max(hi, b)]; };
+  // An aim's upper counts before the ranges only when it's his own volume above the range: a muscle planned at its whole range
+  // fills toward its top with the maximums, not ahead of another muscle's minimum (owner, 2026-12-16: side delts went to 12
+  // while abs, priority 1, sat under its 12).
+  const goals = (m: Muscle): number[] => { const [a, b] = goalFor(m), [lo, hi] = range(m); const own = b > hi ? b : a; return [a, own, Math.max(lo, own), Math.max(hi, b)]; };
   const today = localDate(now);
   const achieved = zero();
   const weekly = new Map<string, number>();

@@ -496,6 +496,15 @@ describe('round 28: the aim orders the fill, the session size sets the total', (
       expect(direct, m).toBeLessThanOrEqual(prof.targets[prof.tiers[m]][1] + 2);
     }
   });
+  it('a muscle already in its range waits at its minimum while a higher priority is under its own (owner, 2026-12-16)', () => {
+    // Side Delts planned at its whole range (6–12, no step), Abs stepped to 6 of 12–20: the sets past the aims go to Abs' 12
+    // before Side Delts climbs toward its 12 top.
+    const two = { ...withTiers({ Abs: 1, 'Side Delts': 2 }, 4), targets: { 1: [12, 20], 2: [6, 12], 3: [1.5, 2.5], 4: [0, 0] } } as Profile;
+    const p = buildProgram(two, [], { days: 2, perSession: 10, aims: { Abs: [6, 6], 'Side Delts': [6, 12] } }, NOW);
+    const v = programVolume(p);
+    expect(v.Abs).toBeGreaterThanOrEqual(12);
+    expect(v['Side Delts']).toBeLessThan(10);
+  });
   it('stops at the tops and says why when every muscle is full', () => {
     // Only Biceps and Abs trained (everything else excluded): 2 muscles can't take 3 × 20.
     const only = withTiers({ Biceps: 1, Abs: 1 }, 4);
