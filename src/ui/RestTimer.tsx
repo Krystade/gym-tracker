@@ -16,8 +16,23 @@ import { switchScrolling } from './switchScroll';
  * `why`: how the rest came to its length, line by line (domain/timing restFor, switchFor), for the bar's "?"; `tapped`: what
  * ±30 s has moved it by since, in ms.
  */
+const DONE_FOR = 30_000;
 interface Rest { until: number; card: string; label?: string; total?: number; full?: Rest; start?: number; keep?: (seconds: number) => void; why?: RestPart[]; tapped?: number }
-let rest: Rest | null = null;
+/**
+ * Kept in local storage too (owner, 2026-12-16: timers were gone after closing and reopening the app): a rest still running, or
+ * done under DONE_FOR ago, comes back as it was. Its `keep` (a function) can't be kept: after a reopen, ±30 s moves this rest
+ * but not the lift's next one.
+ */
+const SAVED = 'gym-tracker:rest';
+const local = (): Storage | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
+const strip = (r: Rest): Rest => { const { keep: _k, full, ...x } = r; return { ...x, ...(full && { full: strip(full) }) }; };
+function restoreRest(): Rest | null {
+  try {
+    const r = JSON.parse(local()?.getItem(SAVED) ?? 'null') as Rest | null;
+    return r && typeof r.until === 'number' && typeof r.card === 'string' && Date.now() < r.until + DONE_FOR ? r : null;
+  } catch { return null; }
+}
+let rest: Rest | null = restoreRest();
 /**
  * After the plan's last set (owner, 2026-10-20: "a set timer still starts after my last one"): no rest, and in the bar's place
  * Finish and Keep going. `finish`: what Finish does; `resume`: the rest held back, which Keep going starts.
@@ -25,7 +40,11 @@ let rest: Rest | null = null;
 interface Offer { finish: () => void; resume?: () => void }
 let offer: Offer | null = null;
 const subs = new Set<() => void>();
-const set = (r: Rest | null) => { rest = r; for (const f of subs) f(); };
+const set = (r: Rest | null) => {
+  rest = r;
+  try { if (r) local()?.setItem(SAVED, JSON.stringify(strip(r))); else local()?.removeItem(SAVED); } catch { /* memory only */ }
+  for (const f of subs) f();
+};
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 /** A rest that changes when it ends also changes when the lock-screen alert goes out (or that it doesn't). */
 const setRest = (r: Rest | null) => { set(r); restPush(r ? r.until : null, r?.label); };
@@ -97,7 +116,7 @@ export function nextOf(label: string | undefined, card: string | undefined): { s
 /** The screen is kept on for the rest's last 15 s only (battery audit, 2026-10-23: it was the whole rest). */
 const HOLD_MS = 15_000;
 /** How long "Rest done" stays up before the bar goes. */
-const DONE_FOR = 30_000;
+
 const mss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 /** A line's seconds: a length as 2:30, a change as +30 s / −1:05. */
 const amount = (p: RestPart) => !p.add ? mss(p.s) : `${p.s < 0 ? '−' : '+'}${Math.abs(p.s) < 60 ? `${Math.abs(p.s)} s` : mss(Math.abs(p.s))}`;

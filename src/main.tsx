@@ -2,7 +2,8 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './ui/App';
 import { storagePersistence } from './db/db';
-import { anyDirty } from './state/drafts';
+import { anyDirty, pruneDrafts } from './state/drafts';
+import { localDate } from './domain/ids';
 import { reloadWhenSafe } from './state/appUpdate';
 import { tapShowing } from './push/usePush';
 import './ui/styles.css';
@@ -11,6 +12,7 @@ import { pinChromeToVisualViewport } from './ui/viewportPin';
 
 void storagePersistence();
 pinChromeToVisualViewport();
+pruneDrafts(localDate(new Date())); // other days' drafts, kept in local storage, go
 
 // A phone keeps the app open for days, so look for a new deploy whenever it comes back, and switch to it once it's in:
 // typed sets and added cards are drafts that outlive the reload, and while a form is half-typed it waits for the background.
