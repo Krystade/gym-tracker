@@ -185,6 +185,9 @@ describe('property: the box never asks without pain the day before, and never tw
       const hurtOn = new Map<string, PainRegion[]>();
       /** What the Worker was last told hurt each day (a phone not opened since leaves it stale). */
       const told = new Map<string, PainRegion[]>();
+      /** Each day's list as the Worker held it, with when: a push sent before a later session's update names the earlier list. */
+      const toldAt = new Map<string, { at: number; regions: PainRegion[] }[]>();
+      const heldAt = (date: string, at: number) => (toldAt.get(date) ?? []).filter((x) => x.at <= at).at(-1)?.regions ?? told.get(date)!;
       const runAlarms = async (until: number) => {
         for (let k = 0; k < 20; k++) {
           const a = await alarmOf(uid);
@@ -216,7 +219,7 @@ describe('property: the box never asks without pain the day before, and never tw
         // Some days the app isn't opened: the Worker keeps the last list it was sent, stale days and all.
         if (r() < 0.4) continue;
         expect((await call(uid, 'POST', '/activity', { date: today, next: null, week: WEEK, ...(pain.length && { pain }) })).status).toBe(200);
-        for (const p of pain) told.set(p.date, p.hurts?.map((h) => h.region) ?? [p.region]); // what the Worker now holds
+        for (const p of pain) { const rs = p.hurts?.map((h) => h.region) ?? [p.region]; told.set(p.date, rs); toldAt.set(p.date, [...(toldAt.get(p.date) ?? []), { at: clock, regions: rs }]); } // what the Worker now holds
       }
       await runAlarms(clock + 3 * 864e5);
       // Every send: on a local day whose day before had pain, at most one per local day, at most one per pain day.
@@ -224,8 +227,8 @@ describe('property: the box never asks without pain the day before, and never tw
       for (const d of days) expect(painDays.has(addDays(d, -1)), `seed ${seed}: sent on ${d}`).toBe(true);
       expect(new Set(days).size, `seed ${seed}: twice on one day`).toBe(days.length);
       // One push names every region the day before hurt, in its title or body.
-      for (const x of sends) for (const reg of told.get(addDays(localDate(tz, x.at), -1))!) expect(x.text.toLowerCase(), `seed ${seed}`).toContain(reg);
-      multi += sends.filter((x) => told.get(addDays(localDate(tz, x.at), -1))!.length > 1).length;
+      for (const x of sends) for (const reg of heldAt(addDays(localDate(tz, x.at), -1), x.at)) expect(x.text.toLowerCase(), `seed ${seed}`).toContain(reg);
+      multi += sends.filter((x) => heldAt(addDays(localDate(tz, x.at), -1), x.at).length > 1).length;
       total += sends.length;
     }
     // The property was exercised: questions did go out.
