@@ -102,8 +102,8 @@ describe('a lift with history', () => {
   it('done only as a test: the weight the test gives', () => {
     expect(card([set('2026-12-01', 'Bench Press', 185, 5, ['test'])], 'Bench Press', D)).toMatchObject({ line: 'From your test: 3 × 8+ @ 155 lb', weight: 155, reps: 8 });
   });
-  it('a test it can’t read as an e1RM (past 20 reps): its weight again, said as a test, not "no complete sets"', () => {
-    const c = card([set('2026-12-01', 'DB Curl', 20, 25, ['test'])], 'DB Curl', D);
+  it('a test it can’t read as an e1RM (past 30 reps): its weight again, said as a test, not "no complete sets"', () => {
+    const c = card([set('2026-12-01', 'DB Curl', 20, 31, ['test'])], 'DB Curl', D);
     expect(c).toMatchObject({ line: '3 × 8+ @ 20 lb', weight: 20, reps: 8 });
     expect(c.sheet).toContain('Only a test last time: its weight again');
   });

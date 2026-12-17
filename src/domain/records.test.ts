@@ -14,11 +14,11 @@ const held = (entries: SetEntry[], kind: RecordKind, name = 'Bench Press') => re
 describe('records: what each lift holds', () => {
   it('best e1RM is plain Epley over every set with reps, warm-ups included, with the set and its day', () => {
     const a = s('2026-09-01', 135, 8), b = s('2026-09-08', 165, 3);
-    const entries = [a, b, s('2026-09-08', 100, 25), s('2026-09-15', 200, null)];
+    const entries = [a, b, s('2026-09-08', 100, 31), s('2026-09-15', 200, null)];
     expect(held(entries, 'e1rm')).toMatchObject({ date: '2026-09-08', set: b });
     expect(held(entries, 'e1rm')?.value).toBeCloseTo(181.5, 9); // 165 × (1 + 3/30)
-    // Past 20 reps there's no estimate; a partial set has none either.
-    expect(held([s('2026-09-01', 100, 25)], 'e1rm')).toBeUndefined();
+    // Past 30 reps there's no estimate; a partial set has none either.
+    expect(held([s('2026-09-01', 100, 31)], 'e1rm')).toBeUndefined();
     // A warm-up was lifted: it counts like any set.
     const w = warm('2026-09-08', 170, 3);
     expect(held([...entries, w], 'e1rm')).toMatchObject({ set: w });

@@ -10,7 +10,7 @@ import type { SetEntry } from './types';
 /**
  * What a test set just logged says (owner, 2026-12-07, the mockup's option B: a banner at the top for about 6 s, a tap keeps it).
  * `points`: what the set earned, as its row's "+1" (buddies/points setPoints). `e1rm`: the test's reading as progression reads a
- * test (Epley, reps in reserve counted), rounded; null where it reads none (bodyweight, past 20 reps). `was`: the recent best before
+ * test (Epley, reps in reserve counted), rounded; null where it reads none (bodyweight, past 30 reps). `was`: the recent best before
  * the day (progression priorE1rm: the last 3 sessions), null with none. `next`: the lift's next target with the test in, as the card
  * will show it next time; null when there is no weight to say.
  */

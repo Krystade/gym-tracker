@@ -719,7 +719,7 @@ function baseTarget(entries: SetEntry[], exercise: string, st: ExerciseSettings,
     // Said as what last time was: only warm-ups (none with working sets before them), only a test it can't read as an e1RM (past
     // 20 reps, or at bodyweight), or sets with no whole reps (partials, a set logged without reps).
     const [what, value, note] = warmOnly(last) ? ['Only warm-ups last time', 'start from their weight', 'a warm-up is lighter than the work: your first working set says where you are']
-      : last.sets.every((x) => isTest(x) || x.flags.includes('warmup')) ? ['Only a test last time', 'its weight again', 'a test past 20 reps, or at bodyweight, reads no e1RM: its weight is the start']
+      : last.sets.every((x) => isTest(x) || x.flags.includes('warmup')) ? ['Only a test last time', 'its weight again', 'a test past 30 reps, or at bodyweight, reads no e1RM: its weight is the start']
       : ['No complete sets last time', 'repeat the weight', 'nothing whole to add reps to'];
     parts.push({ key: 'progress', what, value, evidence: { ev: 'c', note } }, rangePart(st, exercise, hold));
     return { kind: 'repeat', weight: w, reps: st.repMin, last: last.sets, why: `${what}: ${value}`, text: `Repeat ${lb(w)} and log every rep`, parts };

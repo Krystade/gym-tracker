@@ -15,11 +15,13 @@ describe('e1rm', () => {
     expect(e1rm(s('2026-01-01', 'Bench', 1, 100, 10))).toBeCloseTo(133.33, 1);
     expect(e1rm(s('2026-01-01', 'Bench', 1, 100, 1))).toBe(100);
   });
-  it('skips bodyweight, partial, warmup, zero weight and >20 reps', () => {
+  it('counts up to 30 reps and skips bodyweight, partial, warmup, zero weight and >30 reps', () => {
+    expect(e1rm(s('d', 'x', 1, 50, 22))).toBeCloseTo(50 * (1 + 22 / 30), 5);
+    expect(e1rm(s('d', 'x', 1, 50, 30))).toBeCloseTo(100, 5);
     expect(e1rm(s('d', 'x', 1, 0, 15, { flags: ['bodyweight'] }))).toBeNull();
     expect(e1rm(s('d', 'x', 1, 100, null, { flags: ['partial'] }))).toBeNull();
     expect(e1rm(s('d', 'x', 1, 100, 10, { flags: ['warmup'] }))).toBeNull();
-    expect(e1rm(s('d', 'x', 1, 50, 25))).toBeNull();
+    expect(e1rm(s('d', 'x', 1, 50, 31))).toBeNull();
     expect(e1rm(s('d', 'x', 1, 100, 10, { flags: ['partial'] }))).toBeNull();
     expect(e1rm(s('d', 'x', 1, 25, 10, { flags: ['bodyweight'] }))).toBeNull();
   });
