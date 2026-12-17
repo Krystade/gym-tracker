@@ -40,8 +40,15 @@ const dayIndex = perLog((entries) => bucket(entries, (e) => e.date));
 /** One day's sets, in log order: `entries.filter((e) => e.date === date)`, without the scan. Read-only. */
 export const daySets = (entries: readonly SetEntry[], date: string): readonly SetEntry[] => dayIndex(entries).get(date) ?? NONE;
 
+/**
+ * The most reps a set can have and still give an e1RM, everywhere in the app (plain Epley here, the strength model's reads in
+ * learn/capacity, estimators.oneRm). Rep–load equations lose accuracy as reps rise (Reynolds, Gordon & Robergs 2006), but a
+ * set of 21–30 still says something about strength; past 30 it's endurance, and nothing reads it.
+ */
+export const E1RM_MAX_REPS = 30;
+
 export function e1rm(s: SetEntry): number | null {
-  if (s.weight <= 0 || s.reps == null || s.reps < 1 || s.reps > 30) return null;
+  if (s.weight <= 0 || s.reps == null || s.reps < 1 || s.reps > E1RM_MAX_REPS) return null;
   if (s.flags.some((f) => f === 'bodyweight' || f === 'partial' || f === 'warmup' || f === 'hold')) return null;
   return s.reps === 1 ? s.weight : s.weight * (1 + s.reps / 30);
 }

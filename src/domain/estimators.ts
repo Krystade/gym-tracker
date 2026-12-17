@@ -18,7 +18,7 @@ const KG = 0.45359237;
  * cutoff makes the curve jump, which breaks the rep-max inversion. The blend keeps it continuous and increasing.
  */
 export function oneRm(f: Formula, w: number, r: number): number | null {
-  if (!(w > 0) || !(r >= 1) || r > 30) return null;
+  if (!(w > 0) || !(r >= 1) || r > MAX_REPS) return null;
   if (r === 1) return w;
   const epley = w * (1 + r / 30);
   if (f === 'epley') return epley;

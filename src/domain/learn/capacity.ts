@@ -3,7 +3,7 @@ import { isHold } from '../care';
 import { liftKey } from '../ids';
 import { liftFactsVersion, resolveLift } from '../lifts';
 import type { Vector } from '../muscles';
-import { byOrderDone, doneAt, learnable } from '../stats';
+import { byOrderDone, doneAt, E1RM_MAX_REPS, learnable } from '../stats';
 import { hurts, type SetEntry } from '../types';
 import { addedLoad, bodyShare } from './bodyweight';
 import { inOrder, inv3, truncBelow } from './num';
@@ -108,7 +108,7 @@ const cardioName = (name: string) => { let c = CARDIO.get(name); if (c === undef
 const isHard = (e: SetEntry) => !e.flags.includes('warmup') && !e.flags.includes('partial') && e.reps != null && e.reps > 0 && !isCardioEntry(e) && !cardioName(e.exercise);
 const isHoldSet = (e: SetEntry) => e.flags.includes('hold') || isHold(e.exercise);
 /** (a) Reps past this aren't read: rep–load equations lose accuracy as reps rise (Reynolds, Gordon & Robergs 2006; 04 §3). */
-export const MAX_REPS = 30;
+export const MAX_REPS = E1RM_MAX_REPS;
 /**
  * The load a set's reps measure capacity at; null for a set that measures none (not hard, a hold, past MAX_REPS, or a load that
  * isn't known). A lift whose load is the body (item 14: learn/bodyweight) is read in units of the person's body mass: a set with
