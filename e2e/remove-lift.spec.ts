@@ -91,13 +91,13 @@ test('Done on a planned lift skips its sets left for today: the plan and Up Next
   await expect(card).toHaveClass(/folded/);
   const toast = page.getByRole('status').filter({ hasText: `${first} done` });
   await expect(toast).toContainText(`${planned - 1} planned set${planned - 1 === 1 ? '' : 's'} skipped`);
-  await expect(slots.getByRole('listitem').first()).toContainText(`1/${planned} · rest skipped`);
+  await expect(slots.getByRole('listitem').first()).toContainText('1/1 · ended');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(slots.getByRole('listitem').first()).toContainText(`1/${planned}`);
-  await expect(slots.getByRole('listitem').first()).not.toContainText('skipped');
+  await expect(slots.getByRole('listitem').first()).not.toContainText('ended');
   await expect(card).not.toHaveClass(/folded/);
   await card.getByRole('button', { name: `Done with ${first}` }).click();
-  await expect(slots.getByRole('listitem').first()).toContainText('rest skipped');
+  await expect(slots.getByRole('listitem').first()).toContainText('ended');
   // The program is as it was: the lift is still on its day.
   await openProgram(page);
   await expect(page.getByRole('main')).toContainText(first);

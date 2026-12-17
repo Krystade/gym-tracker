@@ -37,7 +37,7 @@ test('a lift worked today that the plan lacks shows in it, done, and its sets co
   await page.screenshot({ path: 'test-results/off-plan.png' });
 });
 
-// Owner, 2026-12-16: 3 curls of 2 planned left the header at 8/11, not 9/12; and a lift skipped once started ("rest skipped")
+// Owner, 2026-12-16: 3 curls of 2 planned left the header at 8/11, not 9/12; and a lift skipped once started ("ended")
 // drops its unstarted sets, so the day can read 9/9.
 test('sets past a lift’s plan count toward both sides, and skipping a started lift drops its unstarted sets', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 762 });
@@ -68,8 +68,9 @@ test('sets past a lift’s plan count toward both sides, and skipping a started 
   await expect(first.locator('.plan-count')).toHaveText(`${na + 1}/${na}`);
   await expect(toggle).toContainText(`${na + 2}/${total + 1} sets`);
 
-  // Skip the second lift's rest: its unstarted sets leave the day, the one done stays counted.
-  await second.getByRole('button', { name: 'Skip' }).click();
-  await expect(second.locator('.plan-count')).toContainText('rest skipped');
+  // A started lift's Skip reads End (owner, option C): ended, its unstarted sets leave the day, the one done stays counted.
+  await expect(second.getByRole('button', { name: 'Skip' })).toHaveCount(0);
+  await second.getByRole('button', { name: `End ${b} at 1 set` }).click();
+  await expect(second.locator('.plan-count')).toHaveText('1/1 · ended');
   await expect(toggle).toContainText(`${na + 2}/${total + 1 - (nb - 1)} sets`);
 });

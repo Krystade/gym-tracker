@@ -154,8 +154,8 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
   const live = slots.filter((s) => !plan.skips.includes(s.exercise));
   const finished = live.filter((s) => doneOf(plan.swaps[s.exercise] ?? s.exercise) >= s.sets).length;
   // What a lift adds to the day's count (owner, 2026-12-16): its planned sets, or more where more were done (3 curls of 2 make
-  // the day 1 longer, as a lift not in the plan does); skipped once started ("rest skipped"), the sets it got, all done.
-  // So the count is every set done of every set the day now holds: 9/12, or 9/9 with the leg raise's rest skipped.
+  // the day 1 longer, as a lift not in the plan does); skipped once started ("ended"), the sets it got, all done.
+  // So the count is every set done of every set the day now holds: 9/12, or 9/9 with the leg raise ended.
   const counted = slots.map((s) => {
     const done = doneOf(plan.swaps[s.exercise] ?? s.exercise), lift = s.minutes == null;
     if (plan.skips.includes(s.exercise)) return { of: done, done, lift };
@@ -189,19 +189,23 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
     const skipped = plan.skips.includes(slot.exercise);
     const target = plan.swaps[slot.exercise] ?? slot.exercise;
     const done = doneOf(target);
+    // Ended (owner, 2026-12-16, option C): a lift skipped once started stops at the sets done, and reads as done at them.
+    const ended = skipped && done > 0;
+    const full = ended || (!skipped && done >= slot.sets);
     return (
-      <li key={slot.exercise} className={skipped ? 'skipped' : done >= slot.sets ? 'done' : ''} data-state={!skipped && done > 0 && done < slot.sets ? 'going' : undefined}>
+      <li key={slot.exercise} className={ended ? 'done ended' : skipped ? 'skipped' : full ? 'done' : ''} data-state={!skipped && done > 0 && done < slot.sets ? 'going' : undefined}>
         <button className="plan-name" data-exercise={target} disabled={skipped} onClick={() => { onChange(plan); onOpen(target); }}>
-          <span className="slot-glyph" aria-hidden="true">{!skipped && done >= slot.sets && <Icon name="check" size={16} sw={2.75} />}</span>
+          <span className="slot-glyph" aria-hidden="true">{full && <Icon name="check" size={16} sw={2.75} />}</span>
           <b>{n != null && <span className="ss-n">{n} · </span>}{target}</b>
           {target !== slot.exercise && <span className="muted small">for {slot.exercise}</span>}
           {/* The count rides under the name, so the name gets the width it needs. */}
-          <span className="muted small"><span className="plan-count">{skipped ? (done > 0 ? `${done}/${slot.sets} · rest skipped` : 'Skipped') : `${done}/${slot.sets}`}</span> · {extra(slot) ? 'not in the plan' : slot.minutes != null
+          <span className="muted small"><span className="plan-count">{ended ? `${done}/${done} · ended` : skipped ? 'Skipped' : `${done}/${slot.sets}`}</span> · {extra(slot) ? 'not in the plan' : slot.minutes != null
             ? cardioTarget(entries, target, slot.minutes, plan.date).text
             : <>{range(slot, target)}{!skipped && loadFor && <span className="plan-load">{fmtLoad(loadFor(target, slot.sets))}</span>}</>}</span>
         </button>
-        {extra(slot) ? <><span aria-hidden="true" /><span aria-hidden="true" /></> : <><button type="button" onClick={() => onChange({ ...plan, skips: skipped ? plan.skips.filter((x) => x !== slot.exercise) : [...plan.skips, slot.exercise] })}>
-          {skipped ? 'Undo' : 'Skip'}
+        {extra(slot) ? <><span aria-hidden="true" /><span aria-hidden="true" /></> : <><button type="button" className={!skipped && done > 0 && done < slot.sets ? 'plan-end' : undefined}
+          aria-label={!skipped && done > 0 && done < slot.sets ? `End ${target} at ${done} set${done === 1 ? '' : 's'}` : undefined} onClick={() => onChange({ ...plan, skips: skipped ? plan.skips.filter((x) => x !== slot.exercise) : [...plan.skips, slot.exercise] })}>
+          {skipped ? 'Undo' : done > 0 && done < slot.sets ? 'End' : 'Skip'}
         </button>
         {skipped ? <span aria-hidden="true" /> : <button type="button" onClick={() => onSwap(slot.exercise)}>Swap</button>}</>}
       </li>
