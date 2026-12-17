@@ -36,3 +36,40 @@ test('a lift worked today that the plan lacks shows in it, done, and its sets co
   await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'test-results/off-plan.png' });
 });
+
+// Owner, 2026-12-16: 3 curls of 2 planned left the header at 8/11, not 9/12; and a lift skipped once started ("rest skipped")
+// drops its unstarted sets, so the day can read 9/9.
+test('sets past a lift’s plan count toward both sides, and skipping a started lift drops its unstarted sets', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 762 });
+  await page.clock.install({ time: new Date('2026-10-05T18:00:00') });
+  await page.goto('/');
+  await goto(page, 'Backup');
+  await page.getByLabel('Import CSV').setInputFiles({ name: 'h.csv', mimeType: 'text/csv', buffer: Buffer.from([HEADER, ...rows].join('\n')) });
+  await goto(page, 'Today');
+  await openProgram(page);
+  await page.getByRole('button', { name: 'Build program' }).click();
+  await page.getByRole('button', { name: '‹ Back' }).click();
+  const plan = page.getByRole('region', { name: 'Today’s plan' });
+  await plan.getByRole('group', { name: 'Program day' }).getByRole('button', { name: FLEX_NAME }).click();
+  const toggle = plan.getByRole('button', { name: new RegExp(`Today’s plan · ${FLEX_NAME}`) });
+  const total = Number((await toggle.innerText()).match(/(\d+) sets/)![1]);
+  const items = plan.getByRole('list', { name: 'Planned exercises' }).getByRole('listitem');
+  const first = items.nth(0), second = items.nth(1);
+  const [a, b] = [await first.locator('.plan-name b').innerText(), await second.locator('.plan-name b').innerText()];
+  const planned = async (li: typeof first) => Number((await li.locator('.plan-count').innerText()).split('/')[1]);
+  const [na, nb] = [await planned(first), await planned(second)];
+  expect(nb).toBeGreaterThan(1);
+
+  // One more set of the first lift than planned, and one set of the second.
+  const sets = [...Array.from({ length: na + 1 }, (_, i) => `2026-10-05,${a},,${i + 1},50,10,,,,sample`), `2026-10-05,${b},,1,50,10,,,,sample`];
+  await goto(page, 'Backup');
+  await page.getByLabel('Import CSV').setInputFiles({ name: 't.csv', mimeType: 'text/csv', buffer: Buffer.from([HEADER, ...sets].join('\n')) });
+  await goto(page, 'Today');
+  await expect(first.locator('.plan-count')).toHaveText(`${na + 1}/${na}`);
+  await expect(toggle).toContainText(`${na + 2}/${total + 1} sets`);
+
+  // Skip the second lift's rest: its unstarted sets leave the day, the one done stays counted.
+  await second.getByRole('button', { name: 'Skip' }).click();
+  await expect(second.locator('.plan-count')).toContainText('rest skipped');
+  await expect(toggle).toContainText(`${na + 2}/${total + 1 - (nb - 1)} sets`);
+});

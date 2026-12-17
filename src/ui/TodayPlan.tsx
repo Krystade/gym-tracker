@@ -153,9 +153,17 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
   const slots = [...day.slots, ...extras];
   const live = slots.filter((s) => !plan.skips.includes(s.exercise));
   const finished = live.filter((s) => doneOf(plan.swaps[s.exercise] ?? s.exercise) >= s.sets).length;
-  // The day in sets, for the bar under the header: each planned set a segment, lit once it's done (extra sets don't count).
-  const total = live.reduce((n, s) => n + s.sets, 0);
-  const setsDone = live.reduce((n, s) => n + Math.min(s.sets, doneOf(plan.swaps[s.exercise] ?? s.exercise)), 0);
+  // What a lift adds to the day's count (owner, 2026-12-16): its planned sets, or more where more were done (3 curls of 2 make
+  // the day 1 longer, as a lift not in the plan does); skipped once started ("rest skipped"), the sets it got, all done.
+  // So the count is every set done of every set the day now holds: 9/12, or 9/9 with the leg raise's rest skipped.
+  const counted = slots.map((s) => {
+    const done = doneOf(plan.swaps[s.exercise] ?? s.exercise), lift = s.minutes == null;
+    if (plan.skips.includes(s.exercise)) return { of: done, done, lift };
+    return { of: Math.max(s.sets, done), done, lift };
+  });
+  // The day in sets, for the bar under the header: each set the day holds a segment, lit once it's done.
+  const total = counted.reduce((n, c) => n + c.of, 0);
+  const setsDone = counted.reduce((n, c) => n + c.done, 0);
   // The header (IA A1, owner 2026-10-21): "Day B · 14 sets · ≈ 41 min", Edit › beside it. The length is at his pace once 2 days
   // are timed, else the timer's rests (planSeconds); which number it is, with the pace's middle 80 %, and once started when it
   // ends at his pace, go on the line under it, inside the toggle so it fills the 44 px tap area.
@@ -174,8 +182,8 @@ export function TodayPlan({ program, plan, entries, past, open, onToggle, onEdit
     return `about ${toMin(planSeconds(L))} min ${L.pace ? 'at your pace' : 'at the timer’s rests'}`;
   };
   // Lift sets, as the Program screen counts a day (a cardio slot is minutes, not sets); how many are done once he's started.
-  const liftSets = live.reduce((n, s) => n + (s.minutes == null ? s.sets : 0), 0);
-  const liftDone = live.reduce((n, s) => n + (s.minutes == null ? Math.min(s.sets, doneOf(plan.swaps[s.exercise] ?? s.exercise)) : 0), 0);
+  const liftSets = counted.reduce((n, c) => n + (c.lift ? c.of : 0), 0);
+  const liftDone = counted.reduce((n, c) => n + (c.lift ? c.done : 0), 0);
   /** One planned lift's row; `n`: its place inside a superset's bracket. */
   const row = (slot: Slot, n?: number) => {
     const skipped = plan.skips.includes(slot.exercise);
