@@ -381,10 +381,19 @@ export function sessionDay(entries: SetEntry[], today: string, now: Date, hours 
   return last && last.date === addDays(today, -1) && now.getTime() - secs(last) * 1000 <= hours * 3600e3 ? last.date : today;
 }
 
-/** The most sets per session (8–20) whose every day `est`imates within `minutes`; 8 if none fits. */
+/** The most sets per session whose every day `est`imates within `minutes`, with no upper cap: it stops at the first miss,
+ * or once more sets stop adding any (the builder has nothing left to program); 1 if none fits. */
 export function perSessionForMinutes(minutes: number, build: (per: number) => Program, est: (day: ProgramDay) => number): number {
-  for (let per = 20; per > 8; per--) if (Math.max(...build(per).days.map(est)) <= minutes) return per;
-  return 8;
+  const total = (p: Program) => p.days.reduce((a, d) => a + d.slots.reduce((b, s) => b + s.sets, 0), 0);
+  // Sets go in pairs, so an odd count adds nothing over the even one below it: only two steps without growth mean saturated.
+  let best = 1, back2 = -1, back1 = -1;
+  for (let per = 1; ; per++) {
+    const p = build(per), n = total(p);
+    if (Math.max(0, ...p.days.map(est)) > minutes) return best;
+    best = per;
+    if (per > 2 && n === back2) return best; // saturated: more sets add nothing
+    back2 = back1; back1 = n;
+  }
 }
 
 /** How long your sessions usually run: the median over the last 8 weeks (today left out) with 3 or more timed, else 45; 15–120. */

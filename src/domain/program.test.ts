@@ -187,6 +187,15 @@ describe('Phase 4 review fixes', () => {
       for (let d = 0; d < days; d++) expect(total(p, d), `${days}×${per} day ${d}`).toBeLessThanOrEqual(per);
     }
   });
+  it('builds outside the old 1–6 days × 8–20 sets range', () => {
+    const one = buildProgram(defaultProfile(), [], { days: 1, perSession: 1 }, NOW);
+    expect(total(one, 0)).toBe(1);
+    const big = buildProgram(defaultProfile(), [], { days: 28, perSession: 40 }, NOW);
+    expect(big.days).toHaveLength(28);
+    expect(big.days.at(-1)!.name).toBe('Day 28');
+    for (let d = 0; d < 28; d++) expect(total(big, d)).toBeLessThanOrEqual(40);
+    expect(total(buildProgram(defaultProfile(), [], { days: 1, perSession: 40 }, NOW), 0)).toBe(40);
+  });
   it('gives each logged set to one slot when a swap targets an exercise already planned', () => {
     const d = '2026-09-29';
     const curls = [s(d, 'Cable Curl'), s(d, 'Cable Curl'), s(d, 'Cable Curl')];

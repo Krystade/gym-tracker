@@ -48,7 +48,8 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
   // A gym saved before any gear was ticked: say that, rather than list every muscle it can't train.
   const bare = !!gym && gym.equipment.length === 0 && gym.include.length === 0;
   const d = Number(days), s = Number(per), m = Number(mins);
-  const valid = Number.isInteger(d) && d >= 1 && d <= 6 && (mode === 'sets' ? Number.isInteger(s) && s >= 8 && s <= 20 : Number.isInteger(m) && m >= 20 && m <= 150);
+  // No caps on the builder: any whole number of days, sets or minutes from 1 up.
+  const valid = Number.isInteger(d) && d >= 1 && (mode === 'sets' ? Number.isInteger(s) && s >= 1 : Number.isInteger(m) && m >= 1);
   const today = localDate(new Date());
   // Warm-up counts per lift, worked out once per log change: the builder estimates many candidate programs.
   const warm = useMemo(() => {
@@ -69,9 +70,9 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
   const [owner] = useState(activeProfileDb);
   const aims = useMemo(() => aimsOn(entries, body, profile.profile, today, owner), [entries, body, profile.profile, today, owner]);
 
-  // What the program was built for, not the input: the minutes box can change without a rebuild. Only at the 8-set floor is it a miss the builder couldn't fix.
+  // What the program was built for, not the input: the minutes box can change without a rebuild. Only at the 1-set floor is it a miss the builder couldn't fix.
   const budget = p?.minutes;
-  const over = p && budget != null && p.perSession <= 8 ? p.days.filter((x) => dayMinutes(x) > budget) : [];
+  const over = p && budget != null && p.perSession <= 1 ? p.days.filter((x) => dayMinutes(x) > budget) : [];
 
   // The program a rebuild replaced, until you undo it or change the new one.
   const [prev, setPrev] = useState<Program | null>(null);

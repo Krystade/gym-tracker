@@ -149,6 +149,8 @@ function bestTier(ex: string, p: Profile): Tier {
  */
 export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days: number; perSession: number; aims?: Partial<Record<Muscle, [number, number]>>; held?: readonly Muscle[] }, now: Date, ctx: BuildContext = {}): Program {
   const { days, perSession } = opts;
+  // Sets go in pairs so no lift gets a single set; only a 1-set session, which cannot hold a pair, goes a set at a time.
+  const STEP = perSession < UNIT ? 1 : UNIT;
   const held = new Set(opts.held ?? []);
   const range = (m: Muscle): [number, number] => profile.targets[profile.tiers[m]];
   const goalFor = (m: Muscle): [number, number] => opts.aims?.[m] ?? range(m);
@@ -172,7 +174,7 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const score = (m: Muscle, bound: number) => fillScore(profile.tiers[m], goals(m)[bound], achieved[m]);
   const lag = (m: Muscle, bound: number) => behind(profile.tiers[m], goals(m)[bound], achieved[m]);
   // Whole pairs per day, so an odd sets-per-session never pushes a day over it.
-  const dayCap = Math.floor(perSession / UNIT) * UNIT;
+  const dayCap = Math.floor(perSession / STEP) * STEP;
   // Dedicated sets for priority 3–4 muscles are capped at a share of the week while any priority 1–2 muscle is still short.
   const lowBudget = (profile.lowShare ?? DEFAULT_LOW_SHARE) * days * dayCap;
   let low = 0;
@@ -181,7 +183,7 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const prioritiesShort = () => MUSCLES.some((m) => !isLow(m) && !saturated.has(m) && achieved[m] < goals(m)[held.has(m) ? 1 : 3]);
   const perDay = Array.from({ length: days }, () => new Map<string, number>());
   const totals = Array(days).fill(0) as number[];
-  const room = (ex: string, d: number) => (perDay[d].get(ex) ?? 0) + UNIT <= MAX_SETS_PER_DAY;
+  const room = (ex: string, d: number) => (perDay[d].get(ex) ?? 0) + STEP <= MAX_SETS_PER_DAY;
   const known = new Set([...entries.map((e) => e.exercise), ...(ctx.include ?? [])].map(liftKey));
   const isKnown = (ex: string) => known.has(liftKey(ex));
   // The lift for muscle m on day d, best candidate first within each step: a lift you know that no other day uses,
@@ -193,10 +195,10 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
     const elsewhere = (c: string) => perDay.some((x, i) => i !== d && (x.has(c) || !!variationIn(c, x.keys())));
     return cs.find((c) => isKnown(c) && !elsewhere(c)) ?? cs.find(isKnown) ?? cs.find((c) => !elsewhere(c)) ?? cs[0];
   };
-  for (let pairs = days * Math.floor(perSession / UNIT); pairs > 0; pairs--) {
+  for (let pairs = days * Math.floor(perSession / STEP); pairs > 0; pairs--) {
     const open = MUSCLES.filter((m) => !saturated.has(m));
     // Over the low-priority budget, priority 3–4 muscles wait — re-checked every pair, so they come back once priorities are covered.
-    const capped = low + UNIT > lowBudget && prioritiesShort();
+    const capped = low + STEP > lowBudget && prioritiesShort();
     const below = (bound: number) => open.filter((m) => score(m, bound) > 0 && !(capped && isLow(m))).sort((a, b) => score(b, bound) - score(a, bound) || lag(b, bound) - lag(a, bound));
     // Toward the ranges, the muscles not held first, each to its top; then the held ones.
     const fill = (keep: boolean) => (bound: number) => below(bound).find((x) => held.has(x) === keep);
@@ -205,14 +207,14 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
     // The pair goes on the day with the fewest sets for m (then the lightest) that has room and a lift for m with room,
     // so each muscle spreads over the days with its best lifts split between them; none means this muscle is done.
     const mSets = (i: number) => [...perDay[i]].reduce((a, [ex, n]) => a + (muscleVector(ex)?.[m] === 1 ? n : 0), 0);
-    const d = totals.map((t, i) => [mSets(i), t, i]).filter(([, t, i]) => t + UNIT <= dayCap && pick(m, i)).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2];
+    const d = totals.map((t, i) => [mSets(i), t, i]).filter(([, t, i]) => t + STEP <= dayCap && pick(m, i)).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2];
     if (d === undefined) { saturated.add(m); pairs++; continue; }
     const ex = pick(m, d)!;
-    if (isLow(m)) low += UNIT;
-    perDay[d].set(ex, (perDay[d].get(ex) ?? 0) + UNIT);
-    totals[d] += UNIT;
-    weekly.set(ex, (weekly.get(ex) ?? 0) + UNIT);
-    for (const [mm, f] of Object.entries(muscleVector(ex) ?? {}) as [Muscle, number][]) achieved[mm] += f * UNIT;
+    if (isLow(m)) low += STEP;
+    perDay[d].set(ex, (perDay[d].get(ex) ?? 0) + STEP);
+    totals[d] += STEP;
+    weekly.set(ex, (weekly.get(ex) ?? 0) + STEP);
+    for (const [mm, f] of Object.entries(muscleVector(ex) ?? {}) as [Muscle, number][]) achieved[mm] += f * STEP;
   }
 
   // Short of what was asked: say why (every muscle at its top, or some still short with no lift here that has room).
@@ -234,7 +236,7 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
     ...(goal > 0 && !cardioMachine && { cardioUnavailable: true }),
     ...(short && { short }),
     days: perDay.map((m, i) => ({
-      name: `Day ${String.fromCharCode(65 + i)}`,
+      name: `Day ${i < 26 ? String.fromCharCode(65 + i) : i + 1}`,
       slots: [
         ...order.filter((ex) => m.has(ex)).map((ex) => { const st = defaultSettings(ex, undefined, goalOf(profile)); return { exercise: ex, sets: m.get(ex)!, repMin: st.repMin, repMax: st.repMax }; }),
         ...(cardio.has(i) ? [cardioSlot(cardioMachine!, cardio.get(i)!)] : []),

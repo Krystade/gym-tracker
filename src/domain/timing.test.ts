@@ -81,7 +81,9 @@ describe('plan length (prescribed: the timer’s rests, not his habit)', () => {
     const build = (per: number): Program => ({ key: 'program', perSession: per, createdAt: '', days: [{ name: 'A', slots: [{ exercise: 'Bench Press', sets: per, repMin: 8, repMax: 12 }] }] });
     const est = (d: Program['days'][number]) => d.slots[0].sets * 3; // 3 min a set
     expect(perSessionForMinutes(45, build, est)).toBe(15);
-    expect(perSessionForMinutes(10, build, est)).toBe(8); // floor
+    expect(perSessionForMinutes(10, build, est)).toBe(3); // no 8-set floor
+    expect(perSessionForMinutes(120, build, est)).toBe(40); // no 20-set ceiling
+    expect(perSessionForMinutes(1, build, est)).toBe(1);
   });
 });
 
