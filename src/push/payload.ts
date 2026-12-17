@@ -129,7 +129,7 @@ export const recapNote = (w: { sessions: number; sets: number; prs: number; card
  * The regions a pain set can name (src/domain/types REGIONS; the same list, here so the Worker can check what it's sent without
  * importing the app's domain).
  */
-export const PAIN_REGIONS = ['elbow', 'lower back', 'shoulder', 'wrist', 'knee', 'other'] as const;
+export const PAIN_REGIONS = ['elbow', 'lower back', 'shoulder', 'wrist', 'knee', 'hip', 'other'] as const;
 export type PainRegion = (typeof PAIN_REGIONS)[number];
 /** A lift's name in the pain push: what fits a lock-screen line. */
 export const MAX_LIFT = 40;

@@ -21,7 +21,7 @@ export const TEST_SET_REPS = 5;
  */
 export const testCounts = (e: { flags: readonly string[]; reps: number | null }): boolean => !e.flags.includes('test') || (e.reps ?? 0) >= TEST_SET_REPS;
 
-export const REGIONS = ['elbow', 'lower back', 'shoulder', 'wrist', 'knee', 'other'] as const;
+export const REGIONS = ['elbow', 'lower back', 'shoulder', 'wrist', 'knee', 'hip', 'other'] as const;
 export type Region = (typeof REGIONS)[number];
 export const isRegion = (s: string): s is Region => (REGIONS as readonly string[]).includes(s);
 

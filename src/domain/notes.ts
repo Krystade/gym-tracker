@@ -35,7 +35,7 @@ const RIR_RE = /(\d)\s*(?:-\s*\d\s*)?rir\b|\brir\s*(\d)|@\s*(\d)(?!\d)/i;
 // Most specific first: "lower back" before a bare "back".
 const REGION_RES: [RegExp, Region][] = [
   [/\belbows?\b/i, 'elbow'], [/\b(lower back|back|spine|lumbar)\b/i, 'lower back'],
-  [/\bshoulders?\b/i, 'shoulder'], [/\bwrists?\b/i, 'wrist'], [/\bknees?\b/i, 'knee'],
+  [/\bshoulders?\b/i, 'shoulder'], [/\bwrists?\b/i, 'wrist'], [/\bknees?\b/i, 'knee'], [/\bhips?\b|\bgroin\b/i, 'hip'],
 ];
 
 const tidy = (s: string) => s.replace(/^[\s,;.&]+|[\s,;.&]+$/g, '').replace(/^and\b\s*|\s*\band$/gi, '').trim();
