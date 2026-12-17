@@ -86,7 +86,12 @@ export function pinChromeToVisualViewport(root: HTMLElement = document.documentE
     if (!short && !pinch && bouncing()) return; // the bounce settles with a scroll event, and the poll looks again
     const still = short || pinch || above();
     const top = still ? 0 : vv.offsetTop;
-    const bottom = still ? 0 : innerHeight - (vv.offsetTop + vv.height);
+    // Keyboard-short with no field to raise one, and innerHeight shrunk with it: iOS 26 left the layout a keyboard's height short
+    // after the keyboard went (owner's 13 mini, 2026-12-16: Program's Rebuild box, the tab bar's foot at 434 of 762 with the page
+    // drawn whole below it). Fixed chrome sits on that short layout's bottom, so it goes down by what innerHeight lost. Never
+    // up: a screen taller than the layout (3161d4d) moves nothing.
+    const forgot = short && !field && !pinch;
+    const bottom = forgot ? Math.min(0, innerHeight - H) : still ? 0 : innerHeight - (vv.offsetTop + vv.height);
     const kb = inputUp && !pinch ? Math.max(0, H - (vv.offsetTop + vv.height)) : 0;
     const kbTop = inputUp && !pinch ? Math.max(0, vv.offsetTop) : 0;
     const next = `${Math.round(top)}px ${Math.round(bottom)}px ${Math.round(kb)}px ${Math.round(kbTop)}px`;
