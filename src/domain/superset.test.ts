@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { lastSupersets, nextAfter, supersets } from './superset';
+import { lastSupersets, nextAfter, supersets, type GapModel } from './superset';
 import { coldGaps, gapModel } from './learn/switch';
 import { restAfter } from './timing';
+import { roundStart } from './upNext';
 import type { SetEntry } from './types';
 
 const D = '2026-10-16';
@@ -163,6 +164,62 @@ describe('supersets', () => {
     expect(supersets(run(A, 60, B, 150, A), '2026-10-17', usual)).toEqual([]);
   });
 
+  it('follows a lift swapped in for a partner whose sets are done, from its first set (a double superset, block by block)', () => {
+    // A×4 with B×2, then with C×2: A B A B, then A C A C. A switch of 0:45, the round's rest 2:00.
+    const plan: Record<string, number> = { [A]: 4, [B]: 2, [C]: 2 }, planned = (ex: string) => plan[ex];
+    const day = run(A, 45, B, 120, A, 45, B, 120, A, 45, C, 120, A, 45, C);
+    const live = (k: number) => {
+      const sofar = day.slice(0, k), groups = supersets(sofar, D, usual, { planned });
+      const next = nextAfter(groups, sofar.at(-1)!.id), round = groups.find((g) => g.after.has(sofar.at(-1)!.id))?.lifts;
+      return { groups: groups.map((g) => [g.lifts, g.live]), next, start: next === null ? roundStart({ entries: sofar, date: D, planned, round }) : undefined };
+    };
+    // B's sets done: nothing says C is coming; the full rest, A starts the next round.
+    expect(live(5)).toEqual({ groups: [[[A, B], true]], next: null, start: A });
+    // C 0:45 after A: it has taken B's place. Its round is done (the full rest), and A starts the next.
+    expect(live(6)).toEqual({ groups: [[[A, B], false], [[A, C], true]], next: null, start: A });
+    expect(live(7)).toEqual({ groups: [[[A, B], false], [[A, C], true]], next: C, start: undefined });
+    // By the day's end, as History shows it (no plan there): the same two groups.
+    const groups = supersets(day, D, usual, { planned });
+    expect(groups.map((g) => [g.lifts, g.live])).toEqual([[[A, B], false], [[A, C], true]]);
+    expect(day.map((s) => nextAfter(groups, s.id))).toEqual([B, null, B, null, C, null, C, null]);
+    expect(supersets(day, D, usual).map((g) => [g.lifts, g.live])).toEqual([[[A, B], false], [[A, C], true]]);
+    // One set of C, a break, then A goes round with a third: C keeps its place until Face Pull's group takes over.
+    const third = run(A, 45, B, 120, A, 45, B, 120, A, 45, C, 700, A, 45, E, 120, A, 45, E), more: Record<string, number> = { ...plan, [A]: 5, [C]: 1, [E]: 2 };
+    const all = supersets(third, D, usual, { planned: (ex) => more[ex] });
+    expect(all.map((g) => [g.lifts, g.live])).toEqual([[[A, B], false], [[A, E], true], [[A, C], false]]);
+    expect(third.map((s) => nextAfter(all, s.id))).toEqual([B, null, B, null, C, null, E, null, E, null]);
+  });
+
+  it('is not a lift swapped in: moving on after a full rest, the lift that stays done too, or no plan to say the partner is', () => {
+    const plan: Record<string, number> = { [A]: 4, [B]: 2, [C]: 2 };
+    /** The groups by the day's last set, and what follows that set. */
+    const read = (day: SetEntry[], p: Record<string, number> | null = plan, model: GapModel = usual, dismissed: string[][] = []) => {
+      const groups = supersets(day, D, model, { planned: (ex) => p?.[ex], dismissed });
+      return [groups.map((g) => [g.lifts, g.live]), nextAfter(groups, day.at(-1)!.id)];
+    };
+    const ab = [[[A, B], true]], keen: GapModel = { day: usual.day, prior: () => 0.95 };
+    // On to C after the round's full rest: moving on. Even for a pair he always does as one: the gap itself must read as a switch.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 120, C))).toEqual([ab, undefined]);
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 120, C), plan, keen)).toEqual([ab, undefined]);
+    // A switch by the gap, but a pair he as good as never does as one: its odds stay under even.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 45, C), plan, { day: usual.day, prior: (k) => (k.includes('lateral raise') ? 0.01 : 0.5) })).toEqual([ab, undefined]);
+    // Entered back to back, seconds apart: the gap says nothing, so nothing is swapped in.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 5, C), plan, keen)).toEqual([ab, undefined]);
+    // Marked “not a superset” today.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 45, C), plan, usual, [['cable curl', 'lateral raise']])).toEqual([ab, undefined]);
+    // A's sets done as well: C, however quickly, is the next lift, not A's new partner.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 45, C), { ...plan, [A]: 3 })).toEqual([ab, undefined]);
+    // No plan: B isn't done, so C where B was due isn't a swap until A comes back round with it.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 45, C), null)).toEqual([ab, undefined]);
+    // B still to go, the round's rest due after A: C there doesn't take B's place.
+    expect(read(run(B, 45, A, 120, B, 45, A, 45, C), { ...plan, [B]: 3 })).toEqual([[[[B, A], true]], undefined]);
+    // Straight sets of C after it, then on: the day's order goes against A and C.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 45, C, 120, C, 120, E), { ...plan, [C]: 3 })).toEqual([ab, undefined]);
+    // A back after C: the day's reading of the group by every place its rest could take decides (80 s reads a little like a
+    // switch, the 160 s much like a rest: not one), as without a swap.
+    expect(read(run(A, 45, B, 120, A, 45, B, 120, A, 80, C, 160, A))).toEqual([ab, null]);
+  });
+
   it('times each position of a round: a switch after every lift with another to go, the lift’s full rest after the last', () => {
     const timers = (day: SetEntry[], p = coldGaps()) => {
       const groups = supersets(day, D, usual);
@@ -290,6 +347,14 @@ describe('supersets carried over from last session', () => {
     expect(today(pair(), day, [A, B, X]).map((g) => g.lifts)).toEqual([[A, X]]);
     // The same group found again today is one group, not two.
     expect(today(pair(), run(A, 60, B, 150, A, 60, B), [A, B]).map((g) => g.lifts)).toEqual([[A, B]]);
+  });
+
+  it('keeps a lift in last session’s group there: it isn’t swapped in elsewhere', () => {
+    const day = run(A, 45, B, 120, A, 45, B, 120, A, 45, C);
+    const plan: Record<string, number> = { [A]: 4, [B]: 2, [C]: 2, [E]: 2 };
+    const g = today(runOn(LAST, C, 60, E, 150, C, 60, E), day, [A, B, C, E], { planned: (ex) => plan[ex] ?? null });
+    expect(g.map((x) => [x.lifts, x.live])).toEqual([[[A, B], true], [[C, E], true]]);
+    expect(nextAfter(g, day.at(-1)!.id)).toBe(E);
   });
 
   it('stays out once marked “not a superset” today, and the next one back takes its place', () => {

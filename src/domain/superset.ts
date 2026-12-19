@@ -26,6 +26,13 @@ import type { SetEntry } from './types';
 //   shorter than the next set itself could take (entered back to back, not done that way: under 2 s a rep, the fast end of a
 //   set's 2–4 s a rep, a: Schoenfeld, Ogborn & Krieger 2015, timing.SET_WORK's basis), and when it is over MAX_REST (a break).
 //   The set stays in the order, so the structure holds.
+// - A lift swapped in, read from its first set (`swapsIn`): where a group's other lifts have their planned sets done and one
+//   of its lifts still has sets to go, the next lift straight after a set of that one takes the place left (a double superset,
+//   block by block: A+B, then A+C), not waiting for the lift that stays to come back round. The order offers it (with a plan:
+//   without one no lift is done); the gap is the evidence: it must read as a switch (λ > 0, c: even odds, as a group), and the
+//   group as any other, its prior and the day's switches of it (b) over even odds (c). The round rests after the new lift, as
+//   it did after the one it replaced. It gives way to the day's order (`broken`) and, once the lift that stays comes back
+//   after it, to judgeDay, which reads the group by all its rounds.
 
 /**
  * Lifts done as a superset (three or more: a giant set or circuit), noticed from the log alone: no tap makes one.
@@ -243,19 +250,52 @@ export function supersets(entries: readonly SetEntry[], date: string, model: Gap
   { dismissed = [], planned = () => null, carried = [] }: { dismissed?: string[][]; planned?: (exercise: string) => number | null | undefined; carried?: Carried[] } = {}): Superset[] {
   const day = timedWorking(entries, date);
   const pace = model.day(restsOf(day));
-  const { found } = judgeDay(day, model, pace, { dismissed, planned });
-  const own = found.map((c) => ({ lifts: c.names, keys: c.keys, live: c.end == null, after: rounds(day, c, planned), p: c.p }));
-  const held: Superset[] = [];
+  const offers = offersOf(day, planned);
+  const { found } = judgeDay(offers, model, pace, { dismissed });
+  const groups: Group[] = found.map((c) => ({ c, p: c.p }));
   for (const g of carried) {
     const c: Cycle = { keys: g.keys, names: g.lifts, start: 0 };
-    const meets = (keys: string[]) => keys.some((k) => c.keys.includes(k));
-    if (dismissed.some((d) => c.keys.every((k) => d.includes(k))) || found.some((f) => meets(f.keys)) || held.some((h) => meets(h.keys))) continue;
+    const meets = (x: Group) => x.c.keys.some((k) => c.keys.includes(k));
+    if (dismissed.some((d) => c.keys.every((k) => d.includes(k))) || groups.some(meets)) continue;
     const after = rounds(day, c, planned);
     if (broken(day, c, after)) continue;
     const odds = logit(model.prior(c.keys)) + evidence(pace, switchesOf(day, c.keys, after));
-    if (odds > 0) held.push({ lifts: c.names, keys: c.keys, live: true, after, p: 1 / (1 + Math.exp(-odds)) });
+    if (odds > 0) groups.push({ c, p: 1 / (1 + Math.exp(-odds)) });
   }
-  return [...own, ...held];
+  swapsIn(offers, groups, model, pace, dismissed);
+  return groups.map(({ c, p }) => ({ lifts: c.names, keys: c.keys, live: c.end == null, after: rounds(day, c, planned), p }));
+}
+
+/** A group of the day's: its round (`end` once another took over) and P(superset). */
+interface Group { c: Cycle; p: number }
+
+/**
+ * Lifts swapped in before their round comes back (header): each takes the place left in the group it joins, which ends where
+ * the new one starts; the new one ends where the group did (a group found later took over from it). In the day's order, so a
+ * group swapped into can be swapped out of again.
+ */
+function swapsIn(o: DayOffers, groups: Group[], model: GapModel, pace: DayPace, dismissed: readonly string[][]) {
+  const { day, planned } = o;
+  for (let i = 1; i < day.length; i++) {
+    const a = day[i - 1], b = day[i], ka = key(a), kb = key(b);
+    // From a's set the order offers a group (b's lift and back): judgeDay has read it.
+    if (!informative(a, b) || o.offers.some((f) => f.i === i - 1)) continue;
+    const done = (k: string, name: string) => { const p = planned(name); return p != null && day.slice(0, i).filter((e) => key(e) === k).length >= p; };
+    const names = [normalizeName(a.exercise), normalizeName(b.exercise)];
+    if (done(ka, names[0]) || !(pace.llr(a.exercise, b.exercise, secs(b) - secs(a)) > 0)) continue;
+    const afters = groups.map((g) => rounds(day, g.c, planned));
+    if (afters.some((x) => x.has(b.id))) continue; // b's set is in a group already
+    const at = groups.findIndex((g, j) => afters[j].get(a.id) === null && g.c.keys.every((k, n) => k === ka || done(k, g.c.names[n])));
+    if (at < 0) continue;
+    const c: Cycle = { keys: [ka, kb], names, start: i - 1, end: groups[at].c.end };
+    if (dismissed.some((d) => c.keys.every((k) => d.includes(k)))) continue;
+    const after = rounds(day, c, planned);
+    if (broken(day, c, after)) continue;
+    const odds = logit(model.prior(c.keys)) + evidence(pace, switchesOf(day, c.keys, after));
+    if (!(odds > 0)) continue;
+    groups[at].c.end = i - 1;
+    groups.push({ c, p: 1 / (1 + Math.exp(-odds)) });
+  }
 }
 
 /**
