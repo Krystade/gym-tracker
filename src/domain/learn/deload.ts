@@ -51,7 +51,7 @@ const SHIFT_PRIOR = { sd: READY, k: 2 } as const;
  * load; Vann 2021; Coleman 2024, even a week off cost no muscle) and a missed one little too (no study shows a deload helps,
  * Bell 2023 Delphi; his breaks unload him anyway). Both about as cheap: suggest at even odds.
  */
-export const P_STAR = 0.5;
+const P_STAR = 0.5;
 /** (a) Bell 2025 (SCJ), moderate recovery need: volume down 40–60 % (half the sets), load down about 10 % of RM, or 1–3 RIR further. */
 export const LIGHT = { volume: 0.5, load: 0.1, rir: 3 } as const;
 
@@ -184,7 +184,7 @@ const npdf = (x: number, v: number) => Math.exp(-0.5 * x * x / v) / Math.sqrt(2 
  * His energy (b) from `window` to `today` (the median logged) against his usual (the median before `window`): low when below
  * (a: Saw 2016, subjective well-being tracks load). Null with none of either: a missing baseline is never low.
  */
-export function energyOf(body: readonly BodyDay[], window: string, today: string): Systemic['energy'] {
+function energyOf(body: readonly BodyDay[], window: string, today: string): Systemic['energy'] {
   const recent: number[] = [], usual: number[] = [];
   for (const d of body) if (d.energy != null && d.date <= today) (d.date >= window ? recent : usual).push(d.energy);
   return recent.length && usual.length ? { recent: median(recent), usual: median(usual), low: median(recent) < median(usual) } : null;

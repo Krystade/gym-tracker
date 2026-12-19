@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MUSCLES, type Muscle } from '../muscles';
+import { type Muscle } from '../muscles';
 import { defaultProfile, type Profile, type Tier } from '../profile';
-import { buildProgram, programVolume, type DayPlan, type Program, type Slot } from '../program';
+import { buildProgram, type DayPlan, type Program, type Slot } from '../program';
 import type { SetEntry } from '../types';
 import { rng } from './num';
 import { readiness, readinessModel } from './readiness';
@@ -10,7 +10,6 @@ import {
   decidedBy, fullSets, MAX_PATTERNS, planWeek, PRIORITY_WEIGHT, ranksAbove, readinessPlanned, readyOnSetGrid, REST_GAIN, searchWeek, sessionOptions, slotVolume, spacingOf, backToBack, volumeScore,
   type PlanFacts, type PlanInput, type PlanPick, type WeekPlan,
 } from './schedule';
-import { planAims, volumeAdvice } from './volume';
 
 // learn/schedule (readiness S3): the week's plan. The search against an independent brute force on random facts, its edge cases,
 // and the planner on synthetic logs. Synthetic only; no personal data.
@@ -430,7 +429,7 @@ describe('learn/schedule: the week', () => {
     const prof = (t: Tier): Profile => { const p = defaultProfile(); p.tiers.Chest = 1; p.tiers.Calves = t; return p; };
     const at = (t: Tier) => planWeek(input({ entries: log, today: MON, weeklyGoal: 1, program: P, profile: prof(t) }));
     const p4 = at(4);
-    expect(p4.volume.find((v) => v.muscle === 'Calves')).toMatchObject({ tier: 4, band: [0, 0], aim: [0, 0], gap: 0 });
+    expect(p4.volume.find((v) => v.muscle === 'Calves')).toMatchObject({ tier: 4, band: [0, 0] });
     expect(p4.evidence.find((e) => e.rule.startsWith('Which sessions'))!.acts).toBe(false); // a tie: A or B alike
     const p1 = at(1);
     expect(p1.evidence.find((e) => e.rule.startsWith('Which sessions'))!.acts).toBe(true);
@@ -454,27 +453,18 @@ describe('learn/schedule: the week', () => {
     expect(later.some((d) => m.sessionReady(d.session!.slots, d.date).ready! > d.ready!.ready!)).toBe(true);
   });
 
-  it('volume follows the aim: a program built at the aims, one cycle a week, plans every set it holds; the gap to each band shown', () => {
+  it('volume: a program at the ranges, one cycle a week, plans every set it holds', () => {
     const prof = defaultProfile();
     for (const m of ['Chest', 'Lats', 'Quads'] as Muscle[]) prof.tiers[m] = 1;
     for (const m of ['Biceps', 'Triceps', 'Side Delts'] as Muscle[]) prof.tiers[m] = 2;
-    const hist = routine(MON, 3, 6); // Wednesdays: some volume to step from
-    const adv = volumeAdvice(hist, [], prof, MON);
-    const aims = planAims(adv, prof);
-    const P = buildProgram(prof, hist, { days: 3, perSession: 12, aims: Object.fromEntries(MUSCLES.map((m) => [m, aims[m].plan])) }, new Date(`${MON}T12:00:00Z`));
+    const hist = routine(MON, 3, 6);
+    const P = buildProgram(prof, hist, { days: 3, perSession: 12 }, new Date(`${MON}T12:00:00Z`));
     const p = planWeek(input({ entries: hist, today: MON, weeklyGoal: 3, program: P, profile: prof }));
     expect(p.days.filter((d) => d.train).length).toBe(3);
-    const pv = programVolume(P);
-    let stepped = 0;
     for (const v of p.volume) {
       const own = P.days.reduce((a, d) => a + (slotVolume(d.slots)[v.muscle] ?? 0), 0);
       expect(v.planned, v.muscle).toBeCloseTo(own, 9); // every set the program holds, a session counted up to 11
-      expect(v.aim).toEqual(aims[v.muscle].plan);
-      expect(v.gap).toBeCloseTo(Math.max(0, v.band[0] - v.planned), 9);
-      if (aims[v.muscle].from === 'step' && pv[v.muscle] >= v.aim[0]) { stepped++; expect(v.planned).toBeGreaterThanOrEqual(v.aim[0] - 1e-9); }
     }
-    expect(stepped).toBeGreaterThanOrEqual(2); // stepped muscles, +20 % from his own weeks, held to it
-    expect(p.volume.some((v) => v.gap > 0)).toBe(true); // the aim is a step, not the band at once
   });
 
   it('evidence: every rule labelled (a) with a citation, (b) with a method, or (c) taking no action', () => {

@@ -92,7 +92,7 @@ export function ReadyCard({ input, morning, body, worked, sys, slots = [], onOpe
         onMuscle={(m) => { setWhy(false); setMuscle({ m, from: 'why' }); }} />}
       {muscles && (
         <StatsSheet title="Sets per muscle" onClose={() => setMuscles(false)}>
-          <MusclesSheet entries={input.entries as SetEntry[]} profile={input.profile} today={input.today} body={input.body} program={input.program} onOpenLift={onOpenLift}
+          <MusclesSheet entries={input.entries as SetEntry[]} profile={input.profile} today={input.today} program={input.program} onOpenLift={onOpenLift}
             onOpenMuscle={(m) => { setMuscles(false); setMuscle({ m, from: 'muscles' }); }} />
         </StatsSheet>
       )}

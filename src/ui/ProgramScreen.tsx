@@ -12,20 +12,17 @@ import { BACK_BLOCK, isHoldLift } from '../domain/care';
 import type { GymsStore } from '../state/useGyms';
 import { availableSet } from '../domain/equipment';
 import { PROGRAM_LIFTS } from '../domain/catalog';
-import { DEFAULT_LOW_SHARE, goalOf, type Profile } from '../domain/profile';
+import { DEFAULT_LOW_SHARE, goalOf } from '../domain/profile';
 import { GymsScreen } from './GymsScreen';
 import { sessionLengths, sizing } from '../domain/learn/session';
+import { kneePlan } from '../domain/learn/rest';
 import { planHow, planSeconds } from './TodayPlan';
-import { aimsOn, dayEstimate } from './ProgramUpdate';
-import type { BodyDay } from '../domain/body';
-import { activeProfileDb } from '../db/db';
-import { MUSCLES, type Muscle } from '../domain/muscles';
 import { warmupCount } from '../domain/suggest';
 import { localDate } from '../domain/ids';
 import type { ProgramDay } from '../domain/program';
 import { Input } from './Field';
 
-export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid, backLabel = '‹ Back', keptRest, onBack, onOpenPriorities }: { programs: ProgramStore; profile: ProfileStore; entries: SetEntry[]; /** His energy, for the volume steps' holds. */ body?: readonly BodyDay[]; gyms: GymsStore; uid?: string | null; backLabel?: string; /** His rest setting for a lift, if any: the plan's rests. */ keptRest?: (exercise: string) => number | undefined; onBack: () => void; onOpenPriorities: () => void }) {
+export function ProgramScreen({ programs, profile, entries, gyms, uid, backLabel = '‹ Back', keptRest, onBack, onOpenPriorities }: { programs: ProgramStore; profile: ProfileStore; entries: SetEntry[]; gyms: GymsStore; uid?: string | null; backLabel?: string; /** His rest setting for a lift, if any: the plan's rests. */ keptRest?: (exercise: string) => number | undefined; onBack: () => void; onOpenPriorities: () => void }) {
   const p = programs.program;
   const [days, setDays] = useState(String(p?.days.length ?? profile.profile.weeklyGoal));
   const [per, setPer] = useState(String(p?.perSession ?? 14));
@@ -66,9 +63,6 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
   const est = useMemo(() => dayEstimate(entries, today, keptRest), [entries, today, keptRest]);
   const sizedBy = useMemo(() => sizing(entries, today).by, [entries, today]);
   const dayMinutes = (day: ProgramDay) => est(day);
-  // Each muscle planned at item 07's aim: a +20 % step from his last 3 weeks, never the band at once (owner, 2026-10-20).
-  const [owner] = useState(activeProfileDb);
-  const aims = useMemo(() => aimsOn(entries, body, profile.profile, today, owner), [entries, body, profile.profile, today, owner]);
 
   // What the program was built for, not the input: the minutes box can change without a rebuild. Only at the 1-set floor is it a miss the builder couldn't fix.
   const budget = p?.minutes;
@@ -107,7 +101,7 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
   const builder = (
     <>
       <section className={frame}>
-        <p className="muted small">Built from your priorities: each set goes to the priority muscle furthest below this block’s aim, then toward its range, using the lifts you actually do. Full-body days: every day trains your priority muscles, with a different lift for a muscle where you have one.</p>
+        <p className="muted small">Built from your priorities: every muscle gets a pair, then each priority’s minimums in order (priority 1 first), then toward each range’s top, using the lifts you actually do. Full-body days: every day trains your priority muscles, with a different lift for a muscle where you have one.</p>
         {mode === 'minutes' && <p className="muted small" aria-label="How minutes are sized">{sizedBy === 'pace' ? 'Minutes are at your own pace: a day takes you about that long.' : 'Minutes are at the timer’s rests until 2 days are timed; then at your own pace.'}</p>}
         <div className="settings-grid two">
           <label>Days per week<Input aria-label="Days per week" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
@@ -131,7 +125,7 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
           setRemoved(null); // an undo for the old program must not land in the new one
           setPrev(p); // no confirm: the old program, edits and all, is one tap away
           // By minutes: the most sets per session whose every day fits, at your own pace.
-          void programs.save(rebuildLike({ days: d, perSession: s, minutes: mode === 'minutes' ? m : undefined }, profile.profile, entries, new Date(), ctx, aims.ranges, dayMinutes, aims.held));
+          void programs.save(rebuildLike({ days: d, perSession: s, minutes: mode === 'minutes' ? m : undefined }, profile.profile, entries, new Date(), ctx, dayMinutes));
         }}>{p ? 'Rebuild program' : 'Build program'}</button>
         {prev && <p className="undo-note" role="status">Program rebuilt. <button className="mini" onClick={() => { void programs.save(prev); setPrev(null); }}>Undo</button></p>}
       </section>
@@ -196,7 +190,6 @@ export function ProgramScreen({ programs, profile, entries, body = [], gyms, uid
           <h2>Weekly volume</h2>
           <p className="muted small">Fractional sets per week if you run every day once, against your priority targets.</p>
           <MuscleBars sets={programVolume(p)} profile={profile.profile} />
-          <AimGaps p={p} profile={profile.profile} />
         </section>
       )}
       {p && <details className="card builder"><summary>Rebuild program</summary>{builder}</details>}
@@ -214,27 +207,10 @@ export function shortLine(p: Program): string {
   return `${head}: ${why}.`;
 }
 
-const fmtN = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
-/**
- * The muscles planned at a step short of their range (owner, 2026-10-20): this block's aim and the sets still to go. Each 3-week
- * block steps up to 20 % on his own volume (a: Scarpelli 2022; more added nothing, Barsuhn 2025).
- */
-function AimGaps({ p, profile }: { p: Program; profile: Profile }) {
-  if (!p.aims) return null;
-  // What the days plan, which can run a little past the aim (whole pairs of sets).
-  const vol = programVolume(p), planned = (m: Muscle) => Math.max(p.aims![m]!, vol[m]);
-  const rows = MUSCLES.filter((m) => p.aims![m] != null && profile.targets[profile.tiers[m]][0] - planned(m) >= 0.5)
-    .sort((a, b) => profile.tiers[a] - profile.tiers[b]);
-  if (!rows.length) return null;
-  return (
-    <div className="aim-gaps" role="group" aria-label="Short of the range">
-      <p className="small"><b>Planned at this block’s step</b> · up to 20 % more each 3 weeks, toward each range. An update is offered on Today when a block ends.</p>
-      <ul className="target-suggest-changes">
-        {rows.map((m) => { const [lo, hi] = profile.targets[profile.tiers[m]]; const aim = planned(m); return (
-          <li key={m} aria-label={`${m}: ${fmtN(aim)} a week planned, ${fmtN(lo - aim)} short of ${fmtN(lo)}–${fmtN(hi)}`}>
-            <span>{m}</span><span>{fmtN(aim)}/wk</span><span><b>{fmtN(lo - aim)}</b> to {fmtN(lo)}–{fmtN(hi)}</span>
-          </li>); })}
-      </ul>
-    </div>
-  );
+/** A program day's minutes as a minutes program is sized: at his pace, else the timer's rests (learn/session sizing). */
+function dayEstimate(entries: SetEntry[], today: string, keptRest?: (ex: string) => number | undefined): (day: ProgramDay) => number {
+  const cache = new Map<string, number>();
+  const warm = (ex: string) => { const k = ex.toLowerCase(); if (!cache.has(k)) cache.set(k, warmupCount(entries, ex, today)); return cache.get(k)!; };
+  const size = sizing(entries, today, { warmups: warm, kept: keptRest, knee: kneePlan(entries, today) ?? undefined });
+  return (day) => Math.round(size.seconds(day.slots) / 60);
 }

@@ -8,7 +8,6 @@ import { BREAK_DAYS, LIGHT, LIGHT_DAYS, lightWeek, systemic } from './deload';
 import { applyPlan, dayLabel, readiness, readinessModel, weekOf, type Evidence, type Readiness, type ReadinessInput, type ReadinessModel, type SessionReady, type Week } from './readiness';
 import { P_FRESH } from './recovery';
 import { fitReminder } from './remind';
-import { planAims, volumeAdvice, type PlanAim } from './volume';
 
 // Gym readiness S3: the week's plan (20-readiness-plan §3.3, with the owner's answers, §9: Q1 the weekly goal is the limit, never
 // raised; Q2 by the DAY only, no clock time anywhere; Q3 program days may be reordered; Q4 usual days are a tie-break only).
@@ -18,7 +17,7 @@ import { planAims, volumeAdvice, type PlanAim } from './volume';
 // moved is in the next plan. It searches every train/rest pattern of the days left (2^days ≤ 128) and ranks them, in order:
 //   1. The weekly goal: the sessions still needed, never more (owner Q1), or every day left when the goal is out of reach.
 //   2. Volume: Σ priority weight · √(each muscle's fractional sets this week), each session counted up to SESSION_CAP and the week
-//      up to the muscle's +20 % aim (learn/volume.planAims). This picks WHICH sessions; recovery never trades volume away.
+//      up to the top of the muscle's range (owner, 2026-12-18). This picks WHICH sessions; recovery never trades volume away.
 //   3. Σ Ready over the sessions (learn/readiness, S2), each on its whole-set grid: which days, and in which order (owner Q3).
 //   4. No back-to-back days (c, owner 2026-12-08: spread the sessions out): the fewest training days the day after another
 //      (yesterday's session counted). Above availability, so "today counts as 1" can't put a session the day after one.
@@ -37,7 +36,7 @@ import { planAims, volumeAdvice, type PlanAim } from './volume';
 //   or fewer sessions makes no detectable difference (Schoenfeld, Grgic & Krieger 2019; Boutagy & McKean 2026).
 // - (a) √: Pelland 2026's best-fitting volume–hypertrophy curve is a square root of fractional sets (an indirect set ½).
 //   SESSION_CAP 11 is a spreading rule (Remmert 2025 preprint, W; Boutagy & McKean 2026 find no per-session split effect): no
-//   text here says sets past it are wasted. The +20 % aim (Scarpelli 2022; Barsuhn 2025: more added nothing), learn/volume's.
+//   text here says sets past it are wasted.
 //   The weights are his priorities as the program builder weighs them (program.ts: P1 4, P2 3, P3 2), priority 4 none (plan:
 //   P4 = 0, its range is 0).
 // - (a) Ready (learn/readiness): recovery per muscle (Raastad & Hallén 2000; Morán-Navarro 2017; Vieira 2022), pain risk (b).
@@ -317,12 +316,8 @@ export interface PlanDay {
 export interface PlanVolume {
   muscle: Muscle; tier: Tier;
   band: [number, number];
-  /** What the plan aims at this week (learn/volume.planAims) and where it came from. */
-  aim: [number, number]; from: PlanAim['from'];
   /** Fractional sets this week before today, and with the plan done (a light day's at half). */
   done: number; planned: number;
-  /** Sets still under the band's low end with the plan done. */
-  gap: number;
 }
 export interface WeekPlan {
   today: string;
@@ -436,10 +431,8 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
     const t = fixed != null ? Math.max(vol[fixed][m] ?? 0, loggedToday?.[m] ?? 0) : loggedToday?.[m] ?? 0;
     base[m] = before[m] + t;
   }
-  let aims: Record<Muscle, PlanAim>;
-  try { aims = planAims(volumeAdvice(entries, body, profile, today, input.tapped), profile); } catch { aims = planAims(null, profile); }
   const weight: Vol = {}, cap: Vol = {};
-  for (const m of MUSCLES) { weight[m] = PRIORITY_WEIGHT[profile.tiers[m]]; cap[m] = aims[m].plan[1]; }
+  for (const m of MUSCLES) { weight[m] = PRIORITY_WEIGHT[profile.tiers[m]]; cap[m] = targetFor(profile, m)[1]; }
 
   // Ready of each session on each day, pain as of today (see the header); availability by weekday.
   const SR = new Map<number, SessionReady>();
@@ -503,7 +496,7 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
     return { ...base, fixed: null, session: null, ready: null, light: false, rest: { ...r, label: restLabel(r, today, by, trained) } };
   });
 
-  // The volume table: done, planned (a light day's sets at LIGHT.volume) and the gap to each band.
+  // The volume table: done and planned (a light day's sets at LIGHT.volume), against each band.
   const volume: PlanVolume[] = MUSCLES.map((m) => {
     let planned = before[m];
     days.forEach((x, d) => {
@@ -513,15 +506,15 @@ export function planWeek(input: PlanInput, model: Pick<ReadinessModel, 'sessionR
       planned += v * (x.light ? LIGHT.volume : 1);
     });
     const band = targetFor(profile, m);
-    return { muscle: m, tier: profile.tiers[m], band, aim: aims[m].plan, from: aims[m].from, done: before[m], planned, gap: Math.max(0, band[0] - planned) };
+    return { muscle: m, tier: profile.tiers[m], band, done: before[m], planned };
   });
 
   const restDays = days.filter((x) => !x.train);
   const evidence: Evidence[] = [
     { rule: 'Sessions: the weekly goal, never more', kind: 'research', cite: 'Pelland 2026 (weekly volume dose-response); Schoenfeld, Grgic & Krieger 2019 and Boutagy & McKean 2026 (frequency adds nothing detectable at equal volume); owner Q1', acts: true },
     {
-      rule: 'Which sessions: the most volume by priority, each session up to 11 sets a muscle, the week up to its +20% aim', kind: 'research',
-      cite: 'Pelland 2026 (√ of fractional sets); Remmert 2025 (11 a session, a spreading rule, W; Boutagy & McKean 2026: no split effect); Scarpelli 2022, Barsuhn 2025 (the +20% aim); weights: your priorities (P4 none)',
+      rule: 'Which sessions: the most volume by priority, each session up to 11 sets a muscle, the week up to its range’s top', kind: 'research',
+      cite: 'Pelland 2026 (√ of fractional sets); Remmert 2025 (11 a session, a spreading rule, W; Boutagy & McKean 2026: no split effect); weights: your priorities (P4 none)',
       acts: search.kept < search.options,
     },
     {

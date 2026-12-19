@@ -1,17 +1,14 @@
 import { useMemo, type CSSProperties } from 'react';
 import { addDays } from '../domain/analytics';
-import type { BodyDay } from '../domain/body';
 import { isHoldLift } from '../domain/care';
 import { finishSummary, nextUp } from '../domain/finish';
 import { fmtSet, fmtWeight, plural } from '../domain/format';
-import { volumeAdvice } from '../domain/learn/volume';
 import type { DayPlan, Program } from '../domain/program';
 import type { Profile } from '../domain/profile';
 import { nextTarget } from '../domain/progression';
 import { daySets, sameExercise } from '../domain/stats';
 import type { SetEntry } from '../domain/types';
 import { zone } from '../push/activity';
-import { tappedLight } from '../state/lightWeek';
 import type { SettingsStore } from '../state/useSettings';
 import { Icon } from './icons';
 import { closest, highest, unlockedOn } from '../domain/achievements';
@@ -98,15 +95,14 @@ function PointsEarned({ pay, wallet, week, onOpen }: { pay: DayEarned; wallet: W
  * `how`: closed by Finish or by going quiet, or (null) only the plan done. `planName`: the day's (Day A, Flex). `onMore`: "Add more".
  * `buddies`: Gym Buddies' start and spends, for what the day paid (none until read); `onOpenBuddies`: the summary's button.
  */
-export function FinishCard({ entries, date, today, profile, program, plans, planName, how, body, settings, owner, onMore, buddies, onOpenBuddies }: {
+export function FinishCard({ entries, date, today, profile, program, plans, planName, how, settings, onMore, buddies, onOpenBuddies }: {
   entries: SetEntry[]; date: string; today: string; profile: Profile; program: Program | null; plans: DayPlan[]; planName?: string;
-  how: 'finish' | 'auto' | null; body: readonly BodyDay[]; settings: SettingsStore; owner: string; onMore?: () => void;
+  how: 'finish' | 'auto' | null; settings: SettingsStore; onMore?: () => void;
   buddies?: { start: string; ledger: Ledger | null; /** What the daily spins paid (domain/buddies/spin). */ spun?: SpinTotals } | null; onOpenBuddies?: () => void;
 }) {
   const s = useMemo(() => finishSummary(entries, date, profile), [entries, date, profile]);
   const up = useMemo(() => nextUp(entries, program, plans, date, zone()), [entries, program, plans, date]);
-  // What the learning layer says for next time: the lifts done today whose next target goes up, and the volume steps (item 07)
-  // for the muscles trained today.
+  // What the learning layer says for next time: the lifts done today whose next target goes up.
   const higher = useMemo(() => {
     const names: string[] = [];
     for (const e of daySets(entries, date)) if (!names.some((n) => sameExercise(n, e.exercise))) names.push(e.exercise);
@@ -115,10 +111,6 @@ export function FinishCard({ entries, date, today, profile, program, plans, plan
       return t?.kind === 'increase' && t.weight > 0 ? [`${ex} ${fmtWeight(t.weight)} lb`] : [];
     }).slice(0, 3);
   }, [entries, date, settings]);
-  const steps = useMemo(() => {
-    const a = volumeAdvice(entries, body, profile, today, tappedLight(owner));
-    return (a?.muscles ?? []).filter((m) => m.kind === 'raise' && s.muscles.some((x) => x.muscle === m.muscle)).slice(0, 3);
-  }, [entries, body, profile, today, owner, s.muscles]);
 
   // The day's achievements, the highest level of each, and the closest next one (plan §6). A tap opens its levels on Stats.
   const ach = useAchievements(entries, today), openAch = useAchOpen();
@@ -180,11 +172,10 @@ export function FinishCard({ entries, date, today, profile, program, plans, plan
           </ul>
         </>
       )}
-      {(next || higher.length > 0 || steps.length > 0) && (
+      {(next || higher.length > 0) && (
         <div className="finish-next" aria-label="Next">
           {next && <p><b>Next:</b> {next}</p>}
           {higher.length > 0 && <p className="muted small">Go up next time: {higher.join(' · ')}</p>}
-          {steps.length > 0 && <p className="muted small">Next 3 weeks: {steps.map((m) => `${m.muscle} ${half(m.base!)} → ${half(m.aim!)} a week`).join(' · ')}</p>}
         </div>
       )}
       {onMore && <button type="button" className="wide finish-more" onClick={onMore}>Add more</button>}

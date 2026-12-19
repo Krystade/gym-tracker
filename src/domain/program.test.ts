@@ -4,7 +4,7 @@ import type { SetEntry } from './types';
 import { CATALOG, PROGRAM_LIFTS } from './catalog';
 import { MUSCLES, muscleVector, type Muscle } from './muscles';
 import { defaultProfile, LEGACY_TARGETS, type Profile, type Tier } from './profile';
-import { PREFERENCE, addSlot, quickDay, adherence, buildProgram, programBlock, rebuildLike, volumeDiffers, candidates, cardioSlot, cycleDone, DEFAULT_PICK, nextDay, planToRecord, primaryExercise, programVolume, type DayPlan, type Program } from './program';
+import { PREFERENCE, addSlot, quickDay, adherence, buildProgram, rebuildLike, candidates, cardioSlot, cycleDone, DEFAULT_PICK, nextDay, planToRecord, primaryExercise, programVolume, type DayPlan, type Program } from './program';
 
 let seq = 0;
 const s = (date: string, exercise: string, reps = 10, over: Partial<SetEntry> = {}): SetEntry => ({
@@ -406,139 +406,53 @@ describe('round 15: a larger catalog, the same program pool', () => {
   });
 });
 
-describe('owner decisions 2026-10-20: plan at the aim, P4 excluded, blocks', () => {
-  const sets = (p: Program, m: Muscle) => programVolume(p)[m];
-  // Round 28 (owner, 2026-10-22): the aims order the fill and no longer cap it; a session only big enough for the aims gets them first.
-  it('plans each muscle to its aim first: a session with room for little more than the aims gets each aim', () => {
-    const prof = withTiers({ Chest: 1, Lats: 1, Biceps: 2 }, 3);
-    const band = buildProgram(prof, [], { days: 3, perSession: 6 }, NOW);
-    const aimed = buildProgram(prof, [], { days: 3, perSession: 6, aims: { Chest: [7, 7], Lats: [7, 7], Biceps: [4, 4] } }, NOW);
-    // 18 sets: the floor (owner, 2026-11-22) puts a pair on muscles still at 0 of their minimum first, so Lats gets 4, not 6.
-    expect(sets(aimed, 'Chest')).toBeGreaterThanOrEqual(6);
-    expect(sets(aimed, 'Lats')).toBeGreaterThanOrEqual(4);
-    expect(sets(aimed, 'Biceps')).toBeGreaterThanOrEqual(4);
-    // At its range, priority 1's bigger targets take the sets first.
-    expect(sets(band, 'Chest') + sets(band, 'Lats')).toBeGreaterThan(sets(aimed, 'Chest') + sets(aimed, 'Lats') - 2);
-    expect(aimed.aims).toMatchObject({ Chest: 7, Lats: 7, Biceps: 4 });
-    expect(aimed.block).toBe(NOW.toISOString().slice(0, 10));
-    expect(band.aims).toBeUndefined();
-  });
-  it('gives an excluded priority 4 ([0, 0]) no sets of its own', () => {
-    const prof = withTiers({ Chest: 1, Biceps: 2, Quads: 4, Hamstrings: 4, Calves: 4, Glutes: 4 }, 3);
-    expect(prof.targets[4]).toEqual([0, 0]);
-    const p = buildProgram(prof, [], { days: 3, perSession: 20 }, NOW);
-    const direct = p.days.flatMap((d) => d.slots).filter((s) => ['Quads', 'Hamstrings', 'Calves', 'Glutes'].some((m) => muscleVector(s.exercise)?.[m as Muscle] === 1));
-    expect(direct).toEqual([]);
-  });
-  it('counts 3-week blocks from when its aims were read', () => {
-    const p = buildProgram(withTiers({}, 3), [], { days: 2, perSession: 12, aims: {} }, NOW);
-    const day = (n: number) => new Date(NOW.getTime() + n * 864e5).toISOString().slice(0, 10);
-    expect(programBlock(p, day(0))).toBe(0);
-    expect(programBlock(p, day(20))).toBe(0);
-    expect(programBlock(p, day(21))).toBe(1);
-    expect(programBlock(p, day(43))).toBe(2);
-    const old = { ...p, block: undefined }; // built before aims: from its build day
-    expect(programBlock(old, day(21))).toBe(1);
-  });
-  it('counts blocks from the LOCAL day a program without aims was built, not the UTC one', () => {
-    // Built 22:30 on 1 October in New York: 2 October in UTC. Three weeks on is 22 October, local.
-    const late = new Date(2026, 9, 1, 22, 30);
-    expect(late.toISOString().slice(0, 10)).toBe('2026-10-02');
-    const p = { ...buildProgram(withTiers({}, 3), [], { days: 2, perSession: 12 }, late), block: undefined };
-    expect(programBlock(p, '2026-10-21')).toBe(0);
-    expect(programBlock(p, '2026-10-22')).toBe(1);
-    expect(programBlock(p, '2026-11-12')).toBe(2);
-  });
-  it('rebuilds like the program it replaces, and tells a real change from none', () => {
-    const prof = withTiers({ Chest: 1, Lats: 1 }, 3);
-    const a = buildProgram(prof, [], { days: 3, perSession: 14 }, NOW);
-    const same = rebuildLike({ days: 3, perSession: 14 }, prof, [], NOW, {}, undefined, () => 0);
-    expect(same.days.length).toBe(3);
-    expect(volumeDiffers(a, same)).toBe(false);
-    // A smaller session at the aims: the aims take what there is.
-    const lower = rebuildLike({ days: 3, perSession: 8 }, prof, [], NOW, {}, { Chest: [6, 6], Lats: [6, 6] }, () => 0);
-    expect(volumeDiffers(a, lower)).toBe(true);
-    const timed = rebuildLike({ days: 2, perSession: 14, minutes: 40 }, prof, [], NOW, {}, undefined, (d) => d.slots.reduce((n, s) => n + s.sets, 0) * 4);
-    expect(timed.minutes).toBe(40);
-    expect(Math.max(...timed.days.map((d) => d.slots.reduce((n, s) => n + s.sets, 0)))).toBeLessThanOrEqual(10); // 4 min a set
-  });
-});
-
-describe('round 28: the aim orders the fill, the session size sets the total', () => {
+describe('each muscle planned at its range (owner, 2026-12-18: no step below it)', () => {
   const placed = (p: Program, d: number) => p.days[d].slots.reduce((a, x) => a + (x.minutes == null ? x.sets : 0), 0);
-  // Two priority 1s and three priority 2s planned at a +20 % step well short of their ranges, the rest priority 3.
+  const direct = (p: Program, m: Muscle) => p.days.flatMap((d) => d.slots).filter((sl) => muscleVector(sl.exercise)?.[m] === 1).reduce((a, sl) => a + sl.sets, 0);
   const prof = withTiers({ Biceps: 1, Abs: 1, Chest: 2, 'Side Delts': 2, 'Mid-Back': 2 }, 3);
-  const aims = { Biceps: [6, 6], Abs: [6, 6], Chest: [4, 4], 'Side Delts': [4, 4], 'Mid-Back': [4, 4] } as Partial<Record<Muscle, [number, number]>>;
-  for (const m of MUSCLES) if (!aims[m]) aims[m] = [2, 2];
-  it('3 days × 20 sets gives about 20 a day, not the aims’ 8 or so', () => {
-    const p = buildProgram({ ...prof, lowShare: 0.1 }, [], { days: 3, perSession: 20, aims }, NOW);
+  it('gives an excluded priority 4 ([0, 0]) no sets of its own', () => {
+    const p4 = withTiers({ Chest: 1, Biceps: 2, Quads: 4, Hamstrings: 4, Calves: 4, Glutes: 4 }, 3);
+    expect(p4.targets[4]).toEqual([0, 0]);
+    const p = buildProgram(p4, [], { days: 3, perSession: 20 }, NOW);
+    expect(p.days.flatMap((d) => d.slots).filter((s) => ['Quads', 'Hamstrings', 'Calves', 'Glutes'].some((m) => muscleVector(s.exercise)?.[m as Muscle] === 1))).toEqual([]);
+  });
+  it('3 days × 20 sets gives about 20 a day', () => {
+    const p = buildProgram({ ...prof, lowShare: 0.1 }, [], { days: 3, perSession: 20 }, NOW);
     for (const d of [0, 1, 2]) expect(placed(p, d), `day ${d}`).toBeGreaterThanOrEqual(18);
     expect(p.short).toBeUndefined();
   });
-  it('the aims still go first: a session too small for more gets the aims before any range', () => {
-    const p = buildProgram({ ...prof, lowShare: 0.1 }, [], { days: 2, perSession: 8, aims }, NOW);
-    const v = programVolume(p);
-    // 16 sets: a pair each first (the floor, owner 2026-11-22), then the cheapest aims finished (the three priority 2s at 4),
-    // no direct pair past an aim.
-    const met = (['Biceps', 'Abs', 'Chest', 'Side Delts', 'Mid-Back'] as Muscle[]).filter((m) => v[m] >= aims[m]![0]);
-    expect(met).toHaveLength(3);
-    for (const m of ['Biceps', 'Abs'] as Muscle[]) expect(v[m], m).toBeGreaterThanOrEqual(2);
-    for (const m of ['Chest', 'Side Delts', 'Mid-Back'] as Muscle[]) expect(v[m], m).toBe(4);
+  it('the sets past the minimums go toward each range by priority, never past a range’s top', () => {
+    const p = buildProgram({ ...prof, lowShare: 0.1 }, [], { days: 3, perSession: 20 }, NOW);
+    expect(direct(p, 'Biceps')).toBeGreaterThan(direct(p, 'Calves'));
+    for (const m of MUSCLES) expect(direct(p, m), m).toBeLessThanOrEqual(prof.targets[prof.tiers[m]][1] + 2);
   });
-  it('the extra sets go toward each range by priority, never past a range’s top', () => {
-    const p = buildProgram({ ...prof, lowShare: 0.1 }, [], { days: 3, perSession: 20, aims }, NOW);
-    const v = programVolume(p);
-    expect(v.Biceps).toBeGreaterThan(6);
-    expect(v.Biceps).toBeGreaterThan(v.Calves);
-    // Direct sets of a muscle never pass its range's top by more than the pair that crossed it.
-    for (const m of MUSCLES) {
-      const direct = p.days.flatMap((d) => d.slots).filter((sl) => muscleVector(sl.exercise)?.[m] === 1).reduce((a, sl) => a + sl.sets, 0);
-      expect(direct, m).toBeLessThanOrEqual(prof.targets[prof.tiers[m]][1] + 2);
+  it('a tight week: a pair each, then every priority 1 minimum before any priority 2 or 3 set past its pair', () => {
+    // The owner's tiers: P1 arms and abs 12–20, P2 chest, side delts and mid-back 6–12, P3 4–6, legs excluded.
+    const own = { ...withTiers({ Triceps: 1, Biceps: 1, Abs: 1, Chest: 2, 'Side Delts': 2, 'Mid-Back': 2, 'Front Delts': 3, 'Rear Delts': 3, Lats: 3, Erectors: 3 }, 4),
+      targets: { 1: [12, 20], 2: [6, 12], 3: [4, 6], 4: [0, 0] }, lowShare: 0.3 } as Profile; // a low share with room for every P3 pair
+    const P1: Muscle[] = ['Triceps', 'Biceps', 'Abs'], rest: Muscle[] = ['Chest', 'Side Delts', 'Mid-Back', 'Front Delts', 'Rear Delts', 'Lats', 'Erectors'];
+    for (const perSession of [12, 14, 16]) {
+      const p = buildProgram(own, [], { days: 3, perSession }, NOW);
+      // The floor: a pair for every muscle at 0; a press's half sets can already have lifted front delts off 0.
+      for (const m of [...P1, ...rest]) expect(programVolume(p)[m], `${perSession}: ${m} off 0`).toBeGreaterThan(0);
+      if (P1.some((m) => programVolume(p)[m] < 12)) for (const m of rest) expect(direct(p, m), `${perSession}: ${m}`).toBeLessThanOrEqual(2);
     }
-  });
-  it('a muscle already in its range waits at its minimum while a higher priority is under its own (owner, 2026-12-16)', () => {
-    // Side Delts planned at its whole range (6–12, no step), Abs stepped to 6 of 12–20: the sets past the aims go to Abs' 12
-    // before Side Delts climbs toward its 12 top.
-    const two = { ...withTiers({ Abs: 1, 'Side Delts': 2 }, 4), targets: { 1: [12, 20], 2: [6, 12], 3: [1.5, 2.5], 4: [0, 0] } } as Profile;
-    const p = buildProgram(two, [], { days: 2, perSession: 10, aims: { Abs: [6, 6], 'Side Delts': [6, 12] } }, NOW);
-    const v = programVolume(p);
-    expect(v.Abs).toBeGreaterThanOrEqual(12);
-    expect(v['Side Delts']).toBeLessThan(10);
+    // 3 × 16: room for the pairs and every priority 1 minimum (abs at 12, not 4 behind priority 2's 6).
+    expect(direct(buildProgram(own, [], { days: 3, perSession: 16 }, NOW), 'Abs')).toBeGreaterThanOrEqual(10);
   });
   it('stops at the tops and says why when every muscle is full', () => {
-    // Only Biceps and Abs trained (everything else excluded): 2 muscles can't take 3 × 20.
-    const only = withTiers({ Biceps: 1, Abs: 1 }, 4);
-    const p = buildProgram(only, [], { days: 3, perSession: 20, aims: { Biceps: [6, 6], Abs: [6, 6] } }, NOW);
+    const p = buildProgram(withTiers({ Biceps: 1, Abs: 1 }, 4), [], { days: 3, perSession: 20 }, NOW);
     expect(p.short).toEqual({ why: 'tops' });
   });
-  it('by minutes: the days fill toward the minutes, not the aims', () => {
-    const p = rebuildLike({ days: 3, perSession: 14, minutes: 60 }, { ...prof, lowShare: 0.1 }, [], NOW, {}, aims, (d) => d.slots.reduce((n, s) => n + s.sets, 0) * 3);
+  it('rebuilds like the program it replaces; by minutes, the days fill toward the minutes', () => {
+    const two = withTiers({ Chest: 1, Lats: 1 }, 3);
+    const a = buildProgram(two, [], { days: 3, perSession: 14 }, NOW);
+    expect(programVolume(rebuildLike({ days: 3, perSession: 14 }, two, [], NOW, {}, () => 0))).toEqual(programVolume(a));
+    const timed = rebuildLike({ days: 2, perSession: 14, minutes: 40 }, two, [], NOW, {}, (d) => d.slots.reduce((n, s) => n + s.sets, 0) * 4);
+    expect(timed.minutes).toBe(40);
+    expect(Math.max(...timed.days.map((d) => d.slots.reduce((n, s) => n + s.sets, 0)))).toBeLessThanOrEqual(10); // 4 min a set
+    const p = rebuildLike({ days: 3, perSession: 14, minutes: 60 }, { ...prof, lowShare: 0.1 }, [], NOW, {}, (d) => d.slots.reduce((n, s) => n + s.sets, 0) * 3);
     for (const d of [0, 1, 2]) expect(placed(p, d), `day ${d}`).toBeGreaterThanOrEqual(18); // 3 min a set: 20 sets in 60
-  });
-});
-
-describe('round 31: a held muscle fills its range last', () => {
-  // Biceps held at his own 4 a week (learn/volume 'held'), Abs stepped to 6; both priority 1 (range 12–20), the rest excluded.
-  const prof = withTiers({ Biceps: 1, Abs: 1 }, 4);
-  const aims = { Biceps: [4, 4], Abs: [6, 6] } as Partial<Record<Muscle, [number, number]>>;
-  const direct = (p: Program, m: Muscle) => p.days.flatMap((d) => d.slots).filter((sl) => muscleVector(sl.exercise)?.[m] === 1).reduce((a, sl) => a + sl.sets, 0);
-  it('the sets past the aims go to the muscle not held, up to its top, before the held one gets any', () => {
-    const p = buildProgram(prof, [], { days: 2, perSession: 12, aims, held: ['Biceps'] }, NOW);
-    expect(direct(p, 'Biceps')).toBe(4);
-    expect(direct(p, 'Abs')).toBe(20);
-  });
-  it('once every muscle not held is at its top, the held one fills toward its range', () => {
-    const p = buildProgram(prof, [], { days: 3, perSession: 12, aims, held: ['Biceps'] }, NOW);
-    expect(direct(p, 'Abs')).toBe(20);
-    expect(direct(p, 'Biceps')).toBeGreaterThanOrEqual(12);
-  });
-  it('without a held muscle the fill is unchanged: both toward their ranges by fraction', () => {
-    const p = buildProgram(prof, [], { days: 2, perSession: 12, aims }, NOW);
-    expect(direct(p, 'Biceps')).toBeGreaterThan(4);
-  });
-  it('rebuildLike passes the held muscles through', () => {
-    const p = rebuildLike({ days: 2, perSession: 12 }, prof, [], NOW, {}, aims, () => 0, ['Biceps']);
-    expect(direct(p, 'Biceps')).toBe(4);
   });
 });
 

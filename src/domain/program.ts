@@ -14,11 +14,7 @@ import { groupVariations, liftDone, preferVariations, variationIn } from './vari
 /** `minutes`: a cardio slot (one bout of that long on `exercise`, a machine); its `sets` is 1 and the rep range is unused. */
 export interface Slot { exercise: string; sets: number; repMin: number; repMax: number; minutes?: number }
 export interface ProgramDay { name: string; slots: Slot[] }
-/**
- * `aims`: the weekly sets each muscle was planned at (owner, 2026-10-20: learn/volume planAims), and `block` the day those were
- * read, which starts its 3-week block (programUpdateDue).
- */
-export interface Program { key: 'program'; days: ProgramDay[]; perSession: number; createdAt: string; aims?: Partial<Record<Muscle, number>>; block?: string; /** Minutes per session it was built for; unset when built by sets. */ minutes?: number; /** Set once its days were hand-edited; a rebuild drops it. */ edited?: boolean; newToYou?: string[]; unavailable?: Muscle[]; /** Cardio has a weekly goal but this gym has no cardio machine. */ cardioUnavailable?: boolean;
+export interface Program { key: 'program'; days: ProgramDay[]; perSession: number; createdAt: string; /** Minutes per session it was built for; unset when built by sets. */ minutes?: number; /** Set once its days were hand-edited; a rebuild drops it. */ edited?: boolean; newToYou?: string[]; unavailable?: Muscle[]; /** Cardio has a weekly goal but this gym has no cardio machine. */ cardioUnavailable?: boolean;
   /** Why the days hold fewer sets than asked: every muscle at its range's top, or these still short with no lift here that has room. */
   short?: { why: 'tops' } | { why: 'lifts'; muscles: Muscle[] } }
 /** What happened to the program on one date: which day was run, and what was skipped or swapped. */
@@ -141,24 +137,15 @@ function bestTier(ex: string, p: Profile): Tier {
 }
 
 /**
- * `opts.aims`: each muscle's weekly sets to plan at, [lower, upper] (learn/volume planAims: a +20 % step from his own volume,
- * owner 2026-10-20); a muscle without one is planned at its priority's range. The aims order the fill, they don't cap it (owner,
- * 2026-10-22: 3 days of 20 gave days of 8): once every aim is met, the sets left go toward each range the same way, up to its top.
- * `opts.held`: the muscles learn/volume held at his own volume (low energy, a decline, pain): they fill toward their ranges
- * last, only once every muscle not held is at its range's top.
+ * Each muscle is planned at its priority's range (owner, 2026-12-18: no step below it, "if I wanted less I would have it out of
+ * prio 1"): its minimum first, then toward its top.
  */
-export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days: number; perSession: number; aims?: Partial<Record<Muscle, [number, number]>>; held?: readonly Muscle[] }, now: Date, ctx: BuildContext = {}): Program {
+export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days: number; perSession: number }, now: Date, ctx: BuildContext = {}): Program {
   const { days, perSession } = opts;
   // Sets go in pairs so no lift gets a single set; only a 1-set session, which cannot hold a pair, goes a set at a time.
   const STEP = perSession < UNIT ? 1 : UNIT;
-  const held = new Set(opts.held ?? []);
-  const range = (m: Muscle): [number, number] => profile.targets[profile.tiers[m]];
-  const goalFor = (m: Muscle): [number, number] => opts.aims?.[m] ?? range(m);
-  // The goals in fill order: the aim's lower and upper, then the range's (never below the aim: an aim above the range is his own volume).
-  // An aim's upper counts before the ranges only when it's his own volume above the range: a muscle planned at its whole range
-  // fills toward its top with the maximums, not ahead of another muscle's minimum (owner, 2026-12-16: side delts went to 12
-  // while abs, priority 1, sat under its 12).
-  const goals = (m: Muscle): number[] => { const [a, b] = goalFor(m), [lo, hi] = range(m); const own = b > hi ? b : a; return [a, own, Math.max(lo, own), Math.max(hi, b)]; };
+  // The goals in fill order: the range's minimum (bound 0), then its top (bound 1).
+  const goals = (m: Muscle): [number, number] => profile.targets[profile.tiers[m]];
   const today = localDate(now);
   const achieved = zero();
   const weekly = new Map<string, number>();
@@ -166,14 +153,15 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   // Of an exercise's variations (variation.ts), the one he did last comes first in each list, so it's the one a day takes.
   const lastDone = liftDone(entries);
   const cands = new Map<Muscle, string[]>(MUSCLES.map((m) => [m, preferVariations(candidates(m, entries, today, ctx), (x) => x, lastDone)]));
-  const missing = MUSCLES.filter((m) => !cands.get(m)!.length && goalFor(m)[0] > 0);
+  const missing = MUSCLES.filter((m) => !cands.get(m)!.length && goals(m)[0] > 0);
   for (const m of missing) saturated.add(m);
   // Worth a warning only for priority 1–2: a gym that can't train a priority 3–4 muscle is no news.
   const unavailable = missing.filter((m) => profile.tiers[m] <= 2);
 
-  // Greedy, a pair of sets at a time (owner, 2026-11-21): phase 1 fills the minimums, a muscle still at 0 of its minimum first
-  // (atZero, owner 2026-11-22), then the muscle cheapest to finish (weighted by priority: fillScore), a minimum of 0 already done; once every minimum is met, phase 2 fills toward the maximums the
-  // same way. A pair counts for every muscle its lift trains (a press's triceps too).
+  // Greedy, a pair of sets at a time. Phase 1, the minimums: a muscle still at 0 of its minimum first (the floor, owner
+  // 2026-11-22), then strictly by priority (owner, 2026-12-18: every priority 1 minimum before any priority 2 set past its pair,
+  // and so on), the cheapest to finish first within a priority (fillScore, owner 2026-11-21). Phase 2, once every minimum is met:
+  // toward the maximums, cheapest first weighted by priority. A pair counts for every muscle its lift trains (a press's triceps too).
   const score = (m: Muscle, bound: number) => fillScore(profile.tiers[m], goals(m)[bound], achieved[m]);
   const lag = (m: Muscle, bound: number) => behind(profile.tiers[m], goals(m)[bound], achieved[m]);
   // Whole pairs per day, so an odd sets-per-session never pushes a day over it.
@@ -182,8 +170,7 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   const lowBudget = (profile.lowShare ?? DEFAULT_LOW_SHARE) * days * dayCap;
   let low = 0;
   const isLow = (m: Muscle) => profile.tiers[m] >= 3;
-  // A held muscle is short only of its aim: its range comes last, so it never holds priority 3–4 muscles back from theirs.
-  const prioritiesShort = () => MUSCLES.some((m) => !isLow(m) && !saturated.has(m) && achieved[m] < goals(m)[held.has(m) ? 1 : 3]);
+  const prioritiesShort = () => MUSCLES.some((m) => !isLow(m) && !saturated.has(m) && achieved[m] < goals(m)[1]);
   const perDay = Array.from({ length: days }, () => new Map<string, number>());
   const totals = Array(days).fill(0) as number[];
   const room = (ex: string, d: number) => (perDay[d].get(ex) ?? 0) + STEP <= MAX_SETS_PER_DAY;
@@ -203,9 +190,10 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
     // Over the low-priority budget, priority 3–4 muscles wait — re-checked every pair, so they come back once priorities are covered.
     const capped = low + STEP > lowBudget && prioritiesShort();
     const below = (bound: number) => open.filter((m) => score(m, bound) > 0 && !(capped && isLow(m))).sort((a, b) => score(b, bound) - score(a, bound) || lag(b, bound) - lag(a, bound));
-    // Toward the ranges, the muscles not held first, each to its top; then the held ones.
-    const fill = (keep: boolean) => (bound: number) => below(bound).find((x) => held.has(x) === keep);
-    const m = floorOf(below(0), (x) => profile.tiers[x], (x) => atZero(goals(x)[0], achieved[x])) ?? below(0)[0] ?? below(1)[0] ?? fill(false)(2) ?? fill(false)(3) ?? fill(true)(2) ?? fill(true)(3);
+    const mins = below(0);
+    // A stable sort: within a priority, `below`'s cheapest-first order holds.
+    const m = floorOf(mins, (x) => profile.tiers[x], (x) => atZero(goals(x)[0], achieved[x]))
+      ?? [...mins].sort((a, b) => profile.tiers[a] - profile.tiers[b])[0] ?? below(1)[0];
     if (!m) break;
     // The pair goes on the day with the fewest sets for m (then the lightest) that has room and a lift for m with room,
     // so each muscle spreads over the days with its best lifts split between them; none means this muscle is done.
@@ -221,7 +209,7 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   }
 
   // Short of what was asked: say why (every muscle at its top, or some still short with no lift here that has room).
-  const stuck = MUSCLES.filter((m) => saturated.has(m) && !missing.includes(m) && score(m, 3) > 0);
+  const stuck = MUSCLES.filter((m) => saturated.has(m) && !missing.includes(m) && score(m, 1) > 0);
   const short: Program['short'] = totals.some((t) => t < dayCap) ? (stuck.length ? { why: 'lifts', muscles: stuck } : { why: 'tops' }) : undefined;
   const order = [...weekly.keys()].sort((a, b) => bestTier(a, profile) - bestTier(b, profile) || weekly.get(b)! - weekly.get(a)!);
   const newToYou = order.filter((ex) => !isKnown(ex) && perDay.some((d) => d.has(ex)));
@@ -235,7 +223,6 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
   }
   return {
     key: 'program', perSession, createdAt: now.toISOString(), newToYou, unavailable,
-    ...(opts.aims && { block: today, aims: Object.fromEntries(Object.entries(opts.aims).map(([m, [lo]]) => [m, lo])) }),
     ...(goal > 0 && !cardioMachine && { cardioUnavailable: true }),
     ...(short && { short }),
     days: perDay.map((m, i) => ({
@@ -251,34 +238,16 @@ export function buildProgram(profile: Profile, entries: SetEntry[], opts: { days
 /** A cardio slot of `minutes` on `machine`. */
 export const cardioSlot = (machine: string, minutes: number): Slot => ({ exercise: machine, sets: 1, repMin: 0, repMax: 0, minutes });
 
-/** (a) A volume block: Barsuhn 2025's 3 weeks (learn/volume BASE_WEEKS): the aims are read again after each. */
-export const BLOCK_DAYS = 21;
 /**
- * The 3-week blocks since the program's aims were read (`block`, a local day), or for one built before them its build day:
- * createdAt's LOCAL day (it's a UTC instant: built at 18:00 in California is already tomorrow in UTC), as cycleDone reads it.
- */
-export const programBlock = (p: Program, today: string): number => {
-  const built = new Date(p.createdAt);
-  const from = p.block ?? (Number.isNaN(built.getTime()) ? p.createdAt.slice(0, 10) : localDate(built));
-  return Math.max(0, Math.floor((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5 / BLOCK_DAYS));
-};
-
-/**
- * A program built like `p` (its days, sets or minutes per session) at `aims`. By minutes: the most sets per session whose every
- * day `est`imates within them (minutes).
+ * A program built like `p` (its days, sets or minutes per session). By minutes: the most sets per session whose every day
+ * `est`imates within them (minutes).
  */
 export function rebuildLike(p: { days: number; perSession: number; minutes?: number }, profile: Profile, entries: SetEntry[], now: Date, ctx: BuildContext,
-  aims: Partial<Record<Muscle, [number, number]>> | undefined, est: (day: ProgramDay) => number, held: readonly Muscle[] = []): Program {
+  est: (day: ProgramDay) => number): Program {
   const { days } = p;
-  const build = (perSession: number) => buildProgram(profile, entries, { days, perSession, aims, held }, now, ctx);
+  const build = (perSession: number) => buildProgram(profile, entries, { days, perSession }, now, ctx);
   return p.minutes != null ? { ...build(perSessionForMinutes(p.minutes, build, est)), minutes: p.minutes } : build(p.perSession);
 }
-
-/** Whether two programs' weekly sets differ by a set or more for any muscle: an update worth offering. */
-export const volumeDiffers = (a: Program, b: Program): boolean => {
-  const x = programVolume(a), y = programVolume(b);
-  return MUSCLES.some((m) => Math.abs(x[m] - y[m]) >= 1);
-};
 
 /** Adds a slot to a day: a lift before the day's first cardio slot, so cardio stays last; cardio at the end. */
 export function addSlot(day: ProgramDay, slot: Slot) {

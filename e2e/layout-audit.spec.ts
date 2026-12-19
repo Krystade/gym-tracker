@@ -1532,7 +1532,7 @@ test('Stats v2 S4/S5: fatigue per set, best rest, the next session, carry-over, 
 
 // ---- The prompts: a light week, pain, a variation, the volume steps, a test. ----
 
-test('Prompts: the light week offered and started, the volume steps on Stats', async ({ page }, info) => {
+test('Prompts: the light week offered and started, a priority range edited', async ({ page }, info) => {
   test.setTimeout(180_000);
   const WEEKS = 8, TODAY = simDay(WEEKS * 7);
   const sets = deloadLog(1, SIM_LIFTS, { weeks: WEEKS, shift: (w) => (w === WEEKS - 1 ? -0.06 : 0) })
@@ -1566,69 +1566,6 @@ test('Prompts: the light week offered and started, the volume steps on Stats', a
   await one.getByRole('textbox', { name: 'Max' }).fill('20');
   await one.getByRole('button', { name: 'Save' }).click();
   await expect(one).toContainText('12–20 sets · yours');
-  await goto(page, 'Stats');
-  await page.locator('[data-tile="muscles"]').click();
-  await expect(page.getByRole('group', { name: 'Next 3 weeks' })).toBeVisible();
-  await check(page, info, found, 'prompt-volume', [], 'main');
-  clean(found);
-});
-
-test('Prompts: a program planned at the step, and its update three weeks on', async ({ page }, info) => {
-  test.setTimeout(180_000);
-  const WEEKS = 8, TODAY = simDay(WEEKS * 7);
-  const sets = deloadLog(1, SIM_LIFTS, { weeks: WEEKS }).map((e) => `${e.date},${e.exercise},,${e.setNo},${e.weight},${e.reps},,,,sample`);
-  await notched(page);
-  // Built 22 days ago, mid-training: today a block has ended over weeks he trained.
-  await page.clock.install({ time: new Date(`${simDay(WEEKS * 7 - 22)}T18:00:00`) });
-  await page.goto('/');
-  await importLog(page, ['date,exercise,as_written,set,weight_lb,reps,rir,flags,note,source', ...sets].join('\n'), null);
-  const found: string[] = [];
-  await goto(page, 'Today');
-  await openProgram(page);
-  await page.getByRole('button', { name: 'Build program' }).click();
-  await expect(page.getByRole('group', { name: 'Short of the range' })).toContainText('/wk');
-  await check(page, info, found, 'program-aims');
-  // Then he raises Chest to priority 1 at 12–20: three weeks on, the program can step toward it.
-  await page.clock.setSystemTime(new Date(`${TODAY}T18:00:00`));
-  await page.reload();
-  await goto(page, 'Priorities');
-  await page.getByRole('combobox', { name: 'Chest' }).selectOption('1');
-  const one = page.getByRole('group', { name: 'Weekly sets' }).getByRole('listitem').filter({ hasText: /^1 ·/ });
-  await one.getByRole('button', { name: 'Edit' }).click();
-  await one.getByRole('textbox', { name: 'Min' }).fill('12');
-  await one.getByRole('textbox', { name: 'Max' }).fill('20');
-  await one.getByRole('button', { name: 'Save' }).click();
-  await goto(page, 'Today');
-  await expect(page.getByRole('group', { name: 'Program update' })).toBeVisible();
-  await check(page, info, found, 'prompt-program-update');
-  // Accepting it (owner, 2026-12-12: the card stayed up): the card goes at once, even with the phone's storage slow to write
-  // (here 4 s per write to the program store), and stays gone once the write lands and the app opens again.
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
-      if (this.name !== 'program') return put.apply(this, a);
-      const req = put.apply(this, a);
-      const tx = this.transaction as IDBTransaction & { __slow?: boolean };
-      if (!tx.__slow) { tx.__slow = true; const until = Date.now() + 4000; const spin = () => { if (Date.now() < until) this.get('program').onsuccess = spin; }; spin(); }
-      return req;
-    };
-  });
-  await page.getByRole('group', { name: 'Program update' }).getByRole('button', { name: 'Update program' }).click();
-  await expect(page.getByRole('group', { name: 'Program update' })).toHaveCount(0, { timeout: 1500 });
-  const toast = page.getByRole('status').filter({ hasText: /^Program updated · .+ a week/ });
-  await expect(toast).toBeVisible();
-  await page.screenshot({ path: info.outputPath('program-updated-toast.png') });
-  await page.waitForTimeout(5000); // the slow write lands
-  // Undo: the old program and its card come back.
-  await toast.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('group', { name: 'Program update' })).toBeVisible();
-  await page.waitForTimeout(5000);
-  await page.getByRole('group', { name: 'Program update' }).getByRole('button', { name: 'Update program' }).click();
-  await page.waitForTimeout(5000);
-  await page.reload();
-  await goto(page, 'Today');
-  await expect(page.getByRole('heading', { name: /Today/ }).first()).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Program update' })).toHaveCount(0);
   clean(found);
 });
 

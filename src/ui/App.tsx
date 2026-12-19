@@ -328,7 +328,7 @@ function PersonScreens({ person, people, gyms, nav }: { person: Person; people: 
           : prioOpen ? <PrioritiesScreen profile={profile} entries={store.entries} today={date} backLabel={back} onBack={top(() => setPrioOpen(false))} />
           : gymOpen ? <GymsScreen gyms={gyms} logged={exerciseNames(store.entries)} uid={uid} backLabel={back} onBack={top(() => setGymOpen(false))} />
           : photosOpen ? <PhotosScreen photos={photos} backup={backup} body={body} entries={store.entries} today={date} shootFirst={shootFirst} backLabel={back} onBack={() => setPhotosOpen(false)} />
-          : programOpen ? <ProgramScreen programs={programs} profile={profile} entries={store.entries} body={body.days} gyms={gyms} uid={uid} backLabel={back} keptRest={(ex) => settings.get(ex).rest} onBack={() => setProgramOpen(false)}
+          : programOpen ? <ProgramScreen programs={programs} profile={profile} entries={store.entries} gyms={gyms} uid={uid} backLabel={back} keptRest={(ex) => settings.get(ex).rest} onBack={() => setProgramOpen(false)}
             onOpenPriorities={top(() => { setProgramOpen(false); setPrioOpen(true); })} />
           : sub ? <MoreSubScreen at={sub} store={store} programs={programs} profile={profile} rawProfile={rawProfile} body={body} backup={backup} cloud={cloud} people={people} person={person} today={date}
             onBack={top(() => setMoreAt(null))} onOpen={toMore} onOpenPaste={top(() => setPasteOpen(true))} onOpenFriends={top(() => { setMoreAt(null); setTab('friends'); })} />

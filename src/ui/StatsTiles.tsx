@@ -45,7 +45,6 @@ import {
   balanceWord, BalanceSheet, dayName, DaysSheet, Dir, EffortSheet, EnergySheet, HitRateSheet, hourLabel, LiftsSheet, mss, PlateauSheet, PrDots, PrKinds, Pips,
   PullPush, RateSheet, RestSheet, shortDate, signed, spread, SparkRef, StartSheet,
 } from './StatsSheets';
-import { VolumeSteps } from './VolumeSteps';
 import { BodyMap } from './body/BodyMap';
 import { statusTones, TONE_WORD, type StatusTone } from './body/regions';
 import { AchievementsSheet, AchShelf, nextLine, type AchAt } from './AchievementsSheet';
@@ -236,7 +235,7 @@ export function useTiles(input: StatsInput): TileModel[] {
     id: 'muscles', section: 'load', label: 'Muscles · this week', title: 'Sets per muscle', value: String(mu.behind.length), unit: 'behind',
     ctx: <>{[mu.on && `${mu.on} on target`, mu.pace && `${mu.pace} on pace`, mu.over && `${mu.over} over`].filter(Boolean).join(' · ') || 'none on target yet'}</>,
     viz: (w) => <Cols values={mu.cols.map((c) => c.v)} w={w} colour={(i) => STATUS_COL[mu.cols[i].st]} />, news: mu.behind.length > 0,
-    sheet: () => <MusclesSheet entries={entries} profile={profile} today={today} who={who} body={owner ? body : undefined} program={program} onOpenLift={onOpenLift} range={range} onOpenMuscle={onOpenMuscle} />,
+    sheet: () => <MusclesSheet entries={entries} profile={profile} today={today} who={who} program={program} onOpenLift={onOpenLift} range={range} onOpenMuscle={onOpenMuscle} />,
     link: onOpenPriorities && <button type="button" className="st-link" onClick={onOpenPriorities}>Priorities<Icon name="chev-right" size={18} sw={2} /></button>,
   });
   if (more.effort && more.effort.logged >= 3) {
@@ -670,7 +669,7 @@ function MilestonesSheet({ rows, range }: { rows: MileRow[]; range: Range }) {
  * This week's sets per muscle: what's behind (a lift for each), every muscle against its target band, the next steps; and, given
  * a range and somewhere to open it, each muscle over the range (its own sheet: the weeks against its band).
  */
-export function MusclesSheet({ entries, profile, today, who, body, program, onOpenLift, range, onOpenMuscle }: { entries: SetEntry[]; profile: Profile; today: string; who?: string; body?: readonly BodyDay[]; program?: Program | null; onOpenLift?: (name: string) => void; range?: Range; onOpenMuscle?: (m: Muscle) => void }) {
+export function MusclesSheet({ entries, profile, today, who, program, onOpenLift, range, onOpenMuscle }: { entries: SetEntry[]; profile: Profile; today: string; who?: string; program?: Program | null; onOpenLift?: (name: string) => void; range?: Range; onOpenMuscle?: (m: Muscle) => void }) {
   const v = useMemo(() => {
     const week = weeklyMuscleSets(entries, weekStart(today));
     const last = weeklyMuscleSets(entries, addDays(weekStart(today), -7));
@@ -698,7 +697,6 @@ export function MusclesSheet({ entries, profile, today, who, body, program, onOp
     <WeekMap sets={v.week.sets} profile={profile} left={left} reach={reach} onOpen={onOpenMuscle} />
     <MuscleBars sets={v.week.sets} profile={profile} left={left} reach={reach} />
     {v.week.unmapped.length > 0 && <p className="muted small">Not counted (unknown muscles): {v.week.unmapped.join(', ')}</p>}
-    {body && <VolumeSteps entries={entries} body={body} profile={profile} today={today} />}
     <ChartTable caption="Fractional sets per muscle" head={['Muscle', 'This week / last week']} rows={MUSCLES.map((m) => [m, `${fmt1(v.week.sets[m])} / ${fmt1(v.last.sets[m])}`])} />
     {range && onOpenMuscle && <MuscleRows entries={entries} profile={profile} today={today} range={range} onOpen={onOpenMuscle} />}
   </>);

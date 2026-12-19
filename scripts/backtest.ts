@@ -33,7 +33,6 @@ import { painRisk } from '../src/domain/learn/pain';
 import { systemic } from '../src/domain/learn/deload';
 import { flatness } from '../src/domain/learn/trend';
 import { dayOf } from '../src/domain/learn';
-import { volumeAdvice } from '../src/domain/learn/volume';
 import { defaultProfile } from '../src/domain/profile';
 import { readinessModel } from '../src/domain/learn/readiness';
 import { addDays, weekStart } from '../src/domain/analytics';
@@ -491,27 +490,6 @@ for (const D of dates) {
 }
 const testOut = { checked: testChecked, byRule: testCounts, firedByMonth: fired, testsDone: log.filter((e) => e.flags.includes('test')).length };
 
-// ---- 8. Volume ------------------------------------------------------------------------------------------------------------------
-const profile = defaultProfile();
-const volRows: { week: string; muscle: string; base: number | null; kind: string; aim: number | null; band: [number, number]; actual: number }[] = [];
-const weeks = [...new Set(log.map((e) => weekStart(e.date)))].sort();
-for (const W of weeks.slice(3)) {
-  const adv = volumeAdvice(logBefore(log, W), [], profile, W);
-  if (!adv) continue;
-  const actual = weeklyMuscleSets(log as SetEntry[], W).sets;
-  if (!MUSCLES.some((m) => actual[m] > 0)) continue;
-  for (const m of adv.muscles) volRows.push({ week: W, muscle: m.muscle, base: m.base, kind: m.kind, aim: m.aim, band: m.band, actual: actual[m.muscle] });
-}
-const vr = volRows.filter((x) => x.base != null);
-const volumeOut = {
-  weeks: new Set(volRows.map((x) => x.week)).size, rows: vr.length,
-  baseAsForecast: stats(vr.map((x) => ({ p: x.base!, a: x.actual }))),
-  plannedAsForecast: stats(vr.map((x) => ({ p: x.kind === 'raise' ? x.aim! : x.base!, a: x.actual }))),
-  kinds: vr.reduce((o, x) => ({ ...o, [x.kind]: (o[x.kind] ?? 0) + 1 }), {} as Record<string, number>),
-  raiseMet: (() => { const xs = vr.filter((x) => x.kind === 'raise'); return { n: xs.length, met: xs.filter((x) => x.actual >= x.aim! - 0.25).length }; })(),
-  inBand: Math.round(100 * vr.filter((x) => x.actual >= x.band[0] && x.actual <= x.band[1]).length / Math.max(1, vr.length)),
-  byMuscle: Object.fromEntries(MUSCLES.map((m) => { const xs = vr.filter((x) => x.muscle === m); return [m, { n: xs.length, base: xs.length ? xs.reduce((s, x) => s + x.base!, 0) / xs.length : null, actual: xs.length ? xs.reduce((s, x) => s + x.actual, 0) / xs.length : null, band: xs[0]?.band ?? null }]; })),
-};
 
 // ---- 9. Superset / rest effects on reps (timed sets) ----------------------------------------------------------------------------
 // Later sets of a lift at the same weight as its first set that day: the reps lost since that first set, against the set's number,
@@ -566,7 +544,7 @@ const fitOut = whole && { aSame: whole.aSame, aCross: whole.aCross, gamma: whole
 const out = { generated: new Date().toISOString(), data: { sets: raw.length, dates: dates.length, from: dates[0], to: dates.at(-1), appDays: appDay.size,
   timedSets: log.filter((e) => e.loggedAt).length, rirSets: log.filter((e) => e.rir != null).length, pains: log.filter(hurts).length },
   fit: fitOut, perSet, nextSet: nextSetOut, strength: strengthOut, rest: restOut, switches: swOut, session: sessionOut, pain: painOut, test: testOut,
-  volume: volumeOut, effects: effectOut, readiness: readyOut, deload: deloadOut, plateau };
+  effects: effectOut, readiness: readyOut, deload: deloadOut, plateau };
 const o = opt('--out');
 if (o) writeFileSync(o, JSON.stringify(out, null, 1));
 const show = (label: string, t: Record<string, ReturnType<typeof stats>>) => { console.log(`\n${label}`); for (const [k, v] of Object.entries(t)) console.log(`  ${k.padEnd(22)} n ${String(v.n).padStart(4)}  MAE ${v.mae}  bias ${v.bias}  ±1 ${v.within1}%`); };
@@ -580,6 +558,5 @@ console.log('Switches: n', swOut.n, 'median gap', swOut.medianGap, 'predicted', 
 console.log('Session length: pace', sessionOut.pace, 'plan', sessionOut.plan, 'usual', sessionOut.usual);
 console.log('Pain: Brier', painOut.brier, 'AUC', painOut.auc);
 console.log('Test due:', testOut.byRule);
-console.log('Volume:', volumeOut.baseAsForecast, volumeOut.kinds);
 console.log('Readiness:', readyOut.fit);
 if (!o) console.log('\n(--out file.json writes every aggregate)');

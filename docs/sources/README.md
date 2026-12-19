@@ -250,7 +250,7 @@ Built 2026-10-20. Access status comes from OpenAlex, Europe PMC and Crossref as 
 
 - **Pelland 2026.** Pelland JC, Remmert JF, Robinson ZP, et al. (2026). The Resistance Training Dose Response: Meta-Regressions Exploring the Effects of Weekly Volume and Frequency on Muscle Hypertrophy and Strength Gains. *Sports Medicine* 56(2):481–505. doi:[10.1007/s40279-025-02344-w](https://doi.org/10.1007/s40279-025-02344-w). **Access:** paywalled; free preprint: [SportRxiv 460](https://sportrxiv.org/index.php/server/preprint/view/460) (v2, 2024-10-04, the latest posted). **Local PDF:** yes: `pelland-2026-srxiv460-v2/` (the preprint).
   - *Finding:* Bayesian meta-regression of 67 studies: more weekly sets grow more with diminishing returns; fractional set counting fit best.
-  - *Used by:* `learn/volume.ts`, `analytics.ts`, `lifts.ts` (fractional sets, indirect ½); items 07, 13; ACSM 2026 ref 187; readiness (planned): weekly planner √-volume objective
+  - *Used by:* `analytics.ts`, `lifts.ts` (fractional sets, indirect ½); items 07, 13; ACSM 2026 ref 187; readiness (planned): weekly planner √-volume objective
 - **Remmert 2025.** Remmert JF, Pelland JC, Robinson ZP, et al. (2025). Is There Too Much of a Good Thing?.. doi:[10.51224/srxiv.537](https://doi.org/10.51224/srxiv.537). **Access:** open access (OA journal) ([copy](https://sportrxiv.org/index.php/server/preprint/download/537/1148/1071)); preprint (SportRxiv 537). **Local PDF:** yes: `remmert-2025-srxiv537/`.
   - *Finding:* Preprint: past about 11 fractional sets for a muscle in one session, extra sets showed no detectable added growth.
   - *Used by:* `analytics.ts` `SESSION_CAP = 11`; item 07; readiness (planned): planner session cap
@@ -259,13 +259,13 @@ Built 2026-10-20. Access status comes from OpenAlex, Europe PMC and Crossref as 
   - *Used by:* readiness (planned): why the planner's session cap is a soft spreading rule, not a growth limit
 - **Scarpelli 2022.** Scarpelli MC, Nóbrega SR, Santanielo N, et al. (2022). Muscle Hypertrophy Response Is Affected by Previous Resistance Training Volume in Trained Individuals. *The Journal of Strength and Conditioning Research* 36(4):1153–1157. doi:[10.1519/jsc.0000000000003558](https://doi.org/10.1519/jsc.0000000000003558). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Within-person trial: a leg trained at 1.2× the lifter's own usual weekly sets grew more than one on a fixed standard volume.
-  - *Used by:* `learn/volume.ts` `STEP = 0.2`
+  - *Used by:* nothing now (the +20 % volume step was removed, owner 2026-12-18)
 - **Barsuhn 2025.** Barsuhn A, Wadhi T, Murphy A, et al. (2025). Training volume increases or maintenance based on previous volume: the effects on muscular adaptations in trained males. *Journal of Applied Physiology* 138(1):259–269. doi:[10.1152/japplphysiol.00476.2024](https://doi.org/10.1152/japplphysiol.00476.2024). **Access:** free copy in a repository ([copy](https://openrepository.aut.ac.nz/bitstreams/4f83ffc5-1aad-4dc8-92fb-1c28156b3211/download)). **Local PDF:** no.
   - *Finding:* Trained men: adding 30% or 60% to their usual volume grew no more than keeping it.
-  - *Used by:* `learn/volume.ts` (`BASE_WEEKS = 3`, never more than +20%, hold in range)
+  - *Used by:* nothing now (the +20 % volume step was removed, owner 2026-12-18)
 - **Aube 2022.** Aube D, Wadhi T, Rauch JT, et al. (2022). Progressive Resistance Training Volume: Effects on Muscle Thickness, Mass, and Strength Adaptations in Resistance-Trained Individuals. 36(3):600–607. doi:[10.1519/jsc.0000000000003524](https://doi.org/10.1519/jsc.0000000000003524). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Trained lifters: 12, 18 and 24 weekly lower-body sets gave similar muscle growth.
-  - *Used by:* `learn/volume.ts` (hold in or above the band)
+  - *Used by:* nothing now (the volume step and its holds were removed, owner 2026-12-18)
 - **Räntilä & Ahtiainen 2026.** Räntilä A, Ahtiainen JP (2026). Exploring the Upper Limits of Resistance Training Volume for Muscle Hypertrophy and Strength in Trained Athletes. *Journal of Science in Sport and Exercise*. doi:[10.1007/s42978-026-00387-7](https://doi.org/10.1007/s42978-026-00387-7). **Access:** open access (publisher, hybrid) ([copy](https://link.springer.com/content/pdf/10.1007/s42978-026-00387-7.pdf)). **Local PDF:** no.
   - *Finding:* Strength athletes on 1.5× their sets for 7 weeks gained no extra size or strength.
   - *Used by:* Item 07 (no blanket volume increases)
@@ -334,19 +334,19 @@ Built 2026-10-20. Access status comes from OpenAlex, Europe PMC and Crossref as 
   - *Used by:* `learn/deload.ts` (`BREAK_DAYS`/`LIGHT_DAYS` = 7)
 - **Coleman 2024.** Coleman M, Burke R, Augustin F, et al. (2024). Gaining more from doing less? The effects of a one-week deload period during supervised resistance training on muscular adaptations. *PeerJ* 12:e16777. doi:[10.7717/peerj.16777](https://doi.org/10.7717/peerj.16777). **Access:** open access (OA journal) ([copy](https://peerj.com/articles/16777.pdf)). **Local PDF:** no.
   - *Finding:* RCT in trained lifters: a one-week break mid-program cost no muscle and slightly blunted strength.
-  - *Used by:* `learn/deload.ts`, `learn/volume.ts` (a week off costs no muscle)
+  - *Used by:* `learn/deload.ts` (a week off costs no muscle)
 - **Vann 2021.** Vann CG, Haun CT, Osburn SC, et al. (2021). Molecular Differences in Skeletal Muscle After 1 Week of Active vs. Passive Recovery From High-Volume Resistance Training. *The Journal of Strength and Conditioning Research* 35(8):2102–2113. doi:[10.1519/jsc.0000000000004071](https://doi.org/10.1519/jsc.0000000000004071). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Small trial of a light-training week versus full rest after high volume; strength did not differ.
   - *Used by:* `learn/deload.ts` (cost ratio)
 - **Grandou 2020a.** Grandou C, Wallace L, Impellizzeri FM, et al. (2020). Overtraining in Resistance Exercise: An Exploratory Systematic Review and Methodological Appraisal of the Literature. *Sports Medicine* 50(4):815–828. doi:[10.1007/s40279-019-01242-2](https://doi.org/10.1007/s40279-019-01242-2). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Systematic review: no marker beats a sustained fall in performance for spotting overtraining in resistance exercise.
-  - *Used by:* `learn/deload.ts`, `rotation.ts`, `learn/volume.ts` (only a sustained drop in performance marks overreaching)
+  - *Used by:* `learn/deload.ts`, `rotation.ts` (only a sustained drop in performance marks overreaching)
 - **Grandou 2020b (survey).** Grandou C, Wallace L, Coutts AJ, et al. (2020). Symptoms of Overtraining in Resistance Exercise: International Cross-Sectional Survey. *International Journal of Sports Physiology and Performance* 16(1):80–89. doi:[10.1123/ijspp.2019-0825](https://doi.org/10.1123/ijspp.2019-0825). **Access:** free to read at the publisher (no open licence) ([copy](https://journals.humankinetics.com/downloadpdf/journals/ijspp/16/1/article-p80.pdf)); repository copy: [SHU 26713](https://shura.shu.ac.uk/26713). **Local PDF:** no.
   - *Finding:* Survey of 605 lifters: what overtraining felt like and how they responded.
   - *Used by:* Item 06
 - **Saw 2016.** Saw AE, Main LC, Gastin PB (2016). Monitoring the athlete training response: subjective self-reported measures trump commonly used objective measures: a systematic review. *British Journal of Sports Medicine* 50(5):281–291. doi:[10.1136/bjsports-2015-094758](https://doi.org/10.1136/bjsports-2015-094758). **Access:** open access (publisher, hybrid). **Local PDF:** no.
   - *Finding:* Systematic review: how athletes feel tracks training load better than blood or heart-rate markers.
-  - *Used by:* `learn/deload.ts`, `learn/volume.ts` (low energy as the second signal)
+  - *Used by:* `learn/deload.ts` (low energy as the second signal)
 - **Spiering 2021.** Spiering BA, Mujika I, Sharp MA, et al. (2021). Maintaining Physical Performance: The Minimal Dose of Exercise Needed to Preserve Endurance and Strength Over Time. *The Journal of Strength and Conditioning Research* 35(5):1449–1458. doi:[10.1519/jsc.0000000000003964](https://doi.org/10.1519/jsc.0000000000003964). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Review: strength and size can be kept for months on much less volume if intensity stays.
   - *Used by:* `learn/deload.ts` (a light week costs little); 00-core §5
@@ -466,7 +466,7 @@ Built 2026-10-20. Access status comes from OpenAlex, Europe PMC and Crossref as 
 
 - **Silbernagel 2007.** Silbernagel KG, Thomeé R, Eriksson BI, et al. (2007). Continued Sports Activity, Using a Pain-Monitoring Model, during Rehabilitation in Patients with Achilles Tendinopathy. *The American Journal of Sports Medicine* 35(6):897–906. doi:[10.1177/0363546506298279](https://doi.org/10.1177/0363546506298279). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* RCT: Achilles patients who kept training within a pain-monitoring model did as well as those who rested.
-  - *Used by:* `painPlan.ts`, `learn/pain.ts`, `learn/volume.ts` (pain up to a set level is acceptable); items 03, 08, 12
+  - *Used by:* `painPlan.ts`, `learn/pain.ts` (pain up to a set level is acceptable); items 03, 08, 12
 - **Silbernagel & Crossley 2015.** Silbernagel KG, Crossley KM (2015). A Proposed Return-to-Sport Program for Patients With Midportion Achilles Tendinopathy: Rationale and Implementation. *Journal of Orthopaedic and Sports Physical Therapy* 45(11):876–886. doi:[10.2519/jospt.2015.5885](https://doi.org/10.2519/jospt.2015.5885). **Access:** paywalled. **Local PDF:** no.
   - *Finding:* Clinical guide to tendon rehab with the pain-monitoring model and its traffic-light zones.
   - *Used by:* `painPlan.ts`, `learn/pain.ts`, `progression.ts` (pain zones 0–2 / 2–5 / >5 out of 10)
