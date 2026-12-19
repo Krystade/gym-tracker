@@ -97,3 +97,6 @@ export function useGlance(d: GlanceData): void {
     return () => { live = false; clearTimeout(t); };
   }, [token, uid, ...deps]);
 }
+
+/** useGlance as a component that renders nothing: its own re-reads (the app back in front) re-render it alone. */
+export function Glance(d: GlanceData): null { useGlance(d); return null; }
