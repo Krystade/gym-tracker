@@ -809,20 +809,21 @@ test('Today: the READY tile with a muscle short of fresh (go, tight week, goal m
   await page.getByRole('button', { name: 'Build program' }).click();
   await page.getByRole('button', { name: '‹ Back' }).click();
   await expect(tile.locator('.ready-n')).toHaveText(/^(\d+|<1)$/);
-  await expect(tile.locator('.ready-verdict')).toHaveText('Go today');
+  // The week plan spaces sessions out (368fe8b): the day after Monday's, with a spare day, rests.
+  await expect(tile.locator('.ready-verdict')).toHaveText('Rest today');
+  await look('ready-short-rest');
+
+  // Goal 7 from Tuesday, Monday done: 6 days for 6 sessions, no spare day, so Go: the number, the session's sets.
+  await goal(7);
+  await expect(tile.locator('.ready-verdict')).toHaveText('Go today · tight week');
   await expect(tile).toContainText(/\d+ of \d+ sets at full strength/);
   // Today's plan is the week plan's session for today (owner Q3), whichever day that is.
   const planned = (await tile.locator('.ready-line b').first().textContent())!;
   await expect(page.getByRole('region', { name: 'Today’s plan' })).toContainText(planned);
-  await look('ready-short-go');
+  await look('ready-short-tight');
   // At his usual energy nothing but recovery moves the count, so its muscles fresh today read plainly so (owner, 2026-11-26).
   await expect(tile.locator('.ready-line').first()).toContainText(/ · fresh today$/);
   await expect(tile).not.toContainText('energy low');
-
-  // Goal 7 from Tuesday, Monday done: 6 days for 6 sessions, no spare day.
-  await goal(7);
-  await expect(tile.locator('.ready-verdict')).toHaveText('Go today · tight week');
-  await look('ready-short-tight');
   // Goal 1, met on Monday: a Go, "extra session optional", never Rest.
   await goal(1);
   await expect(tile.locator('.ready-verdict')).toHaveText('Goal met · extra session optional');
@@ -1141,7 +1142,7 @@ test('Body map: the Muscles sheet front and back, Why’s recovery, a known lift
   await d.getByRole('button', { name: 'Done' }).click();
 
   await goto(page, 'Today');
-  await page.getByRole('region', { name: 'Ready' }).getByRole('button', { name: /^Body map/ }).click();
+  await page.getByRole('region', { name: 'Ready' }).getByRole('button', { name: 'Why' }).click(); // the tile is up, so its Why (the Body map link stands in only when it's hidden)
   const why = page.getByRole('dialog', { name: 'Why' });
   await drawn(why);
   await check(page, info, found, 'bodymap-why', [], '[role=dialog]');
