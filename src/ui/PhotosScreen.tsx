@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useDb } from '../state/profileDb';
 import { ALIGN_GRID, ALIGN_OFF, alignOf, ASPECT, comparePair, framedName, FRAMING_NAME, FRAMINGS, framingOf, framingsIn, photoDate, photoId, PHOTO_EVERY, POSES, refOf, shotDates, shotName, timeline, VARIANTS, weightNear, type Align, type Framing, type PhotoEvery, type PhotoMeta, type Shot } from '../domain/photos';
 import { localDate } from '../domain/ids';
@@ -59,7 +59,15 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
   const [date, setDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [open, setOpen] = useState<PhotoMeta | null>(null);
+  const [open, setOpenNow] = useState<PhotoMeta | null>(null);
+  // Back from a photo lands where he was in the list (owner 2026-12-19), not at the top: the list's scroll kept on the way in.
+  const listY = useRef(0), backTo = useRef<number | null>(null);
+  const setOpen = (m: PhotoMeta | null) => {
+    if (m && !open) { listY.current = window.scrollY; window.scrollTo(0, 0); }
+    if (!m && open) backTo.current = listY.current;
+    setOpenNow(m);
+  };
+  useLayoutEffect(() => { if (!open && backTo.current != null) { window.scrollTo(0, backTo.current); backTo.current = null; } }, [open]);
   const [cmp, setCmp] = useState<Shot>({ pose: 'front', variant: 'relaxed' });
   const [pick, setPick] = useState<[string, string] | null>(null);
   // Compare and the timeline each show one framing: the one last recorded, till he picks; the other where it's all there is.
@@ -79,7 +87,10 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
   }, [open, photos.version]);
   // Align (owner 2026-12-05): the sheet, from a photo's Align or from the line after a capture whose Auto found today's front
   // photo sized off from last time's (`start`: what Auto found, laid on ready for Apply to set).
-  const [aligning, setAligning] = useState<{ id: string; start?: Align } | null>(null);
+  const [aligning, setAligning] = useState<{ id: string; list: string[]; start?: Align } | null>(null);
+  // Adjust steps through every photo of a framing in the timeline's order (newest day first, poses in order), from `id`.
+  const order = (f: Framing) => timeline(photos.metas.filter((m) => framingOf(m) === f)).flatMap((g) => g.photos.map((m) => m.id));
+  const adjust = (m: PhotoMeta) => { setMsg(null); setCapMsg(null); setAligning({ id: m.id, list: order(framingOf(m)) }); };
   const [offBy, setOffBy] = useState<{ id: string; start: Align } | null>(null);
   async function checkAlign(framing: Framing) {
     const metas = await db.getPhotoMetas();
@@ -91,7 +102,7 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
     if (Math.abs(found.s - 1) > ALIGN_OFF) setOffBy({ id: m.id, start: found });
   }
   const off = offBy && photos.metas.find((m) => m.id === offBy.id && !m.align);
-  const sheet = aligning && <PhotoAlign photos={photos} id={aligning.id} start={aligning.start} onClose={(n) => {
+  const sheet = aligning && <PhotoAlign photos={photos} id={aligning.id} list={aligning.list} start={aligning.start} onClose={(n) => {
     setAligning(null);
     if (n) (open ? setMsg : setCapMsg)(`Aligned ${plural(n, 'photo')}.`);
   }} />;
@@ -120,15 +131,16 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
     const cur = photos.metas.find((m) => m.id === open.id) ?? open; // its alignment as it is now
     return (
     <>
-      <button onClick={() => setOpen(null)}>‹ Photos</button>
+      <div className="photo-top">
+        <button onClick={() => setOpen(null)}>‹ Photos</button>
+        <button onClick={() => adjust(cur)}>Adjust</button>
+      </div>
       <h1>{shotName(open)} · {fmtDate(open.date)}</h1>
       <p className="muted">{framingOf(open) === 'upper' && 'Upper body · '}{weight(open.date) ? `Trend weight ${weight(open.date)}` : 'No weigh-in within 3 days'}</p>
       {/* Aligned, it's shown in its frame as everywhere else; as taken, whole. */}
       <div className="photo-full">{cur.align
         ? <div className={`photo-frame${framingOf(cur) === 'upper' ? ' upper' : ''}`}><Img id={open.id} kind="full" version={photos.version} label={alt(open)} align={cur.align} /></div>
         : <Img id={open.id} kind="full" version={photos.version} label={alt(open)} />}</div>
-      {/* A row of its own: three across wraps Save to Photos at 375 px. */}
-      {refOf(photos.metas, cur) && <button className="wide" onClick={() => { setMsg(null); setAligning({ id: cur.id }); }}>Align</button>}
       <div className="form-actions">
         <button disabled={!shareFile} onClick={() => {
           // Called straight from the tap: the share sheet needs the user's gesture, so the file was read in advance.
@@ -151,13 +163,15 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
       {off && offBy && <div className="align-nudge" role="group" aria-label="Align today’s photos">
         <p className="small"><b>Today’s photos look {offBy.start.s > 1 ? 'further away' : 'closer'} than last time.</b> Line them up so standing {offBy.start.s > 1 ? 'further back' : 'nearer'} doesn’t pass for a change.</p>
         <div className="form-actions">
-          <button type="button" className="primary" onClick={() => setAligning({ id: off.id, start: offBy.start })}>Align them</button>
+          <button type="button" className="primary" onClick={() => setAligning({ id: off.id, list: photos.metas.filter((m) => m.date === off.date && framingOf(m) === framingOf(off)).map((m) => m.id), start: offBy.start })}>Align them</button>
           <button type="button" onClick={() => setOffBy(null)}>Not now</button>
         </div>
       </div>}
       <section className="card">
         <p className="muted small">Kept only on this phone, never uploaded or synced; the backup file under More › Backup is their one copy. Same spot, light and time of day each time.</p>
         <button type="button" className="primary wide" onClick={() => { setCapMsg(null); setCapturing(true); }}>Record the 6 poses</button>
+        {/* Adjust from the top (owner 2026-12-19): no scrolling down to a photo first; it starts on the timeline's newest. */}
+        {photos.metas.length > 0 && <button type="button" className="wide" onClick={() => { const first = order(tlF)[0]; const m = photos.metas.find((x) => x.id === first); if (m) adjust(m); }}>Adjust photos</button>}
         <p className="muted small" role="status">{capMsg ?? 'Prop the phone up, step back into the outline and walk through front, side and back, relaxed then flexed. Then pick the best frame of each; the video isn’t kept.'}</p>
       <div className="chips photo-every" role="group" aria-label="Photo day reminder">
           <span className="chip-label small muted">Remind me on Today</span>

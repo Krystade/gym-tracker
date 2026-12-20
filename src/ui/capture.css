@@ -111,7 +111,16 @@ html.cap-open { overflow: hidden; overscroll-behavior: none; }
     linear-gradient(to bottom, transparent calc(100% / 3 - 0.5px), rgb(255 255 255 / 0.28) 0 calc(100% / 3 + 0.5px), transparent 0 calc(200% / 3 - 0.5px), rgb(255 255 255 / 0.28) 0 calc(200% / 3 + 0.5px), transparent 0);
 }
 .cap-tag.al-scale { right: auto; left: 10px; color: var(--text); font-variant-numeric: tabular-nums; }
-.al-tools { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 16px 0; }
+.al-tools { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 16px 0; }
+/* Stepping through (owner 2026-12-19): Done left, ‹ › right as 36 px round buttons (44 px to tap), the title between, cut short
+   before it meets either. */
+.al-head h2 { max-width: calc(100% - 200px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-step { position: absolute; right: 16px; top: 4px; display: flex; gap: 8px; }
+.al-step button { position: relative; width: 36px; min-height: 36px; height: 36px; padding: 0; border-radius: 50%; background: var(--fill); color: var(--text); font-size: 22px; line-height: 1; }
+.al-step button::before { content: ''; position: absolute; inset: -4px; }
+.al-step button:disabled { color: var(--text-3); }
+.cap-tag.al-count { top: auto; bottom: 10px; }
+.cap-msg.ok { color: var(--text-2); }
 .al-bar { padding-top: 10px; }
 .cap-acts { display: grid; gap: 8px; }
 .cap-acts .form-actions button { flex: 1; }

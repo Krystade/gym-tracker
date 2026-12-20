@@ -54,16 +54,23 @@ test('align: Auto finds the step back, pinch and drag move it, Save keeps it acr
   await addPhoto(page, '2026-10-24', '#655', 0.8, 'Side');
   const tl = page.getByRole('region', { name: 'Timeline' });
 
-  // The first photo has nothing to line up over: no Align.
+  // The first photo has nothing to line up over: Adjust still opens on it (sized and moved by hand), Auto off.
+  const d = page.getByRole('dialog', { name: 'Align Front' });
   await tl.getByRole('button', { name: 'Front, 2026-08-01' }).click();
   await expect(page.getByRole('button', { name: 'Delete photo' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Align' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Adjust' }).click();
+  await expect(d.getByText('First photo')).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Auto' })).toBeDisabled();
+  await d.getByRole('button', { name: 'Done' }).click();
+  await expect(d).toHaveCount(0);
   await page.getByRole('button', { name: '‹ Photos' }).click();
 
   await tl.getByRole('button', { name: 'Front, 2026-10-24' }).click();
-  await page.getByRole('button', { name: 'Align' }).click();
-  const d = page.getByRole('dialog', { name: 'Align Front' });
-  await expect(d.getByRole('heading', { name: 'Align · Front' })).toBeVisible();
+  // Adjust is above the photo, on screen without scrolling.
+  await expect(page.getByRole('button', { name: 'Adjust' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Adjust' }).click();
+  await expect(d.getByRole('heading', { name: /^Front · Oct 24$/ })).toBeVisible();
+  await expect(d.getByText('1 of 3')).toBeVisible();
   await expect(d.getByText('Over Aug 1')).toBeVisible();
   await expect(pill(d)).toHaveText('×1.00');
   await expect(d.getByRole('img', { name: 'Front, 2026-08-01, laid over' })).toBeVisible();
@@ -97,10 +104,22 @@ test('align: Auto finds the step back, pinch and drag move it, Save keeps it acr
   expect((await moveOf(photo))![2]).toBe(1.5);
   await expect(pill(d)).toHaveText('×1.50');
 
-  // Auto again, and Save: this photo only, kept on its meta; the side photo of that day untouched.
+  // Auto again, and Save & next: this photo only, kept on its meta, and on to the next in the timeline (that day's side photo,
+  // untouched), the sheet still open.
   await d.getByRole('button', { name: 'Auto' }).click();
   await expect.poll(async () => Math.abs(Number((await pill(d).textContent())!.slice(1)) - 1.25)).toBeLessThan(0.06);
-  await d.getByRole('button', { name: 'Save' }).click();
+  await d.getByRole('button', { name: 'Save & next' }).click();
+  const side = page.getByRole('dialog', { name: 'Align Side' });
+  await expect(side.getByRole('heading', { name: /^Side · Oct 24$/ })).toBeVisible();
+  await expect(side.getByText('2 of 3')).toBeVisible();
+  await expect(pill(side)).toHaveText('×1.00');
+  expect(Math.abs((await metas(page))['2026-10-24:front:relaxed']!.s - 1.25)).toBeLessThan(0.06);
+  // Back with ‹: the front photo opens as it was saved. Done with nothing changed writes nothing more.
+  await side.getByRole('button', { name: 'Previous photo' }).click();
+  await expect(d.getByText('1 of 3')).toBeVisible();
+  expect(Math.abs(Number((await pill(d).textContent())!.slice(1)) - 1.25)).toBeLessThan(0.06);
+  await expect(d.getByRole('button', { name: 'Previous photo' })).toBeDisabled();
+  await d.getByRole('button', { name: 'Done' }).click();
   await expect(d).toHaveCount(0);
   await expect(page.getByRole('status')).toHaveText('Aligned 1 photo.');
   const full = page.locator('.photo-frame').getByRole('img', { name: 'Front, 2026-10-24' });
@@ -121,18 +140,22 @@ test('align: Auto finds the step back, pinch and drag move it, Save keeps it acr
   await cmp.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'screenshots/82-align-compare.png' });
 
-  // Apply to set: every photo of that day and framing, the side one with it.
+  // Apply to set: every photo of that day and framing, the side one with it; the sheet stays open.
   await tl.getByRole('button', { name: 'Front, 2026-10-24' }).click();
-  await page.getByRole('button', { name: 'Align' }).click();
+  await page.getByRole('button', { name: 'Adjust' }).click();
   await expect(pill(d)).not.toHaveText('×1.00'); // opens on its own alignment
   await d.getByRole('button', { name: 'Apply to set' }).click();
-  await expect(page.getByRole('status')).toHaveText('Aligned 2 photos.');
+  await expect(d.getByRole('status')).toHaveText('Applied to 2 photos from Oct 24.');
   saved = await metas(page);
   expect(saved['2026-10-24:side:relaxed']).toEqual(saved['2026-10-24:front:relaxed']);
-  // Cancel keeps what was saved.
-  await page.getByRole('button', { name: 'Align' }).click();
+  // Undo puts back what was saved after a Reset; Done then writes nothing.
   await d.getByRole('button', { name: 'Reset' }).click();
-  await d.getByRole('button', { name: 'Cancel' }).click();
+  await expect(pill(d)).toHaveText('×1.00');
+  await d.getByRole('button', { name: 'Undo' }).click();
+  await expect(pill(d)).not.toHaveText('×1.00');
+  await expect(d.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await d.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('status')).toHaveText('Aligned 2 photos.');
   expect((await metas(page))['2026-10-24:front:relaxed']).toEqual(saved['2026-10-24:front:relaxed']);
 });
 
@@ -179,4 +202,43 @@ test('the chin line: dragged by its grip it moves the crop and not the divider, 
   await page.reload();
   await goto(page, 'Photos');
   expect(await page.getByRole('region', { name: 'Compare' }).locator('.wipe-crop').evaluate((e) => parseFloat((e as HTMLElement).style.height) / 100)).toBeCloseTo(chin, 3);
+});
+
+test('adjust from the top of Photos steps through every photo without leaving; back from a photo keeps the list where it was', async ({ page }) => {
+  test.setTimeout(60_000);
+  await addPhoto(page, '2026-08-01', '#446');
+  await addPhoto(page, '2026-09-12', '#545');
+  await addPhoto(page, '2026-10-24', '#664', 0.8);
+  const d = page.locator('[role=dialog].al');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole('button', { name: 'Adjust photos' }).click();
+  // The timeline's newest first.
+  await expect(d.getByRole('heading', { name: /^Front · Oct 24$/ })).toBeVisible();
+  await expect(d.getByText('1 of 3')).toBeVisible();
+  // Move the newest a tenth right, Save & next to Sep 12, Save & next (unchanged) to Aug 1, the last: Save closes.
+  const frame = d.locator('.al-frame'), b = (await frame.boundingBox())!, [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + b.width / 10, cy, { steps: 4 }); await page.mouse.up();
+  await d.getByRole('button', { name: 'Save & next' }).click();
+  await expect(d.getByRole('heading', { name: /^Front · Sep 12$/ })).toBeVisible();
+  await d.getByRole('button', { name: 'Save & next' }).click();
+  await expect(d.getByRole('heading', { name: /^Front · Aug 1$/ })).toBeVisible();
+  await expect(d.getByText('First photo')).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Next photo' })).toBeDisabled();
+  await d.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Aligned' })).toHaveText('Aligned 1 photo.');
+  const saved = await metas(page);
+  expect(Math.round(saved['2026-10-24:front:relaxed']!.x * 100)).toBe(10);
+  expect(saved['2026-09-12:front:relaxed']).toBeNull();
+  expect(saved['2026-08-01:front:relaxed']).toBeNull();
+
+  // Down to the timeline, into a photo and back: the list is where it was, not at the top.
+  const tl = page.getByRole('region', { name: 'Timeline' });
+  await tl.getByRole('button', { name: 'Front, 2026-08-01' }).scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(200);
+  await tl.getByRole('button', { name: 'Front, 2026-08-01' }).click();
+  await expect(page.getByRole('button', { name: 'Adjust' })).toBeInViewport();
+  await page.getByRole('button', { name: '‹ Photos' }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
 });

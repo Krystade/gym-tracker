@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignBox, alignCss, alignOf, autoAlign, chinAt, clampAlign, NO_ALIGN, refOf, storedAlign, warp, type Align, apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
+import { alignBox, alignCss, alignOf, autoAlign, chinAt, clampAlign, NO_ALIGN, refOf, sameAlign, storedAlign, warp, type Align, apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
 
 const m = (date: string, pose: Pose, variant: Variant = 'relaxed', framing?: Framing): PhotoMeta =>
   ({ id: photoId(date, pose, variant, framing), date, pose, variant, ...(framing && { framing }), width: 900, height: 1600, addedAt: `${date}T08:00:00Z` });
@@ -297,6 +297,13 @@ describe('align', () => {
     expect(storedAlign({ s: 1, x: 0, y: 0 })).toBeUndefined();
     expect(storedAlign({ s: 1, x: 0.01, y: 0 })).toEqual({ s: 1, x: 0.01, y: 0 });
     expect(alignOf(m('2026-08-01', 'front'))).toEqual(NO_ALIGN);
+  });
+
+  it('the same alignment: a photo stepped past unchanged is not written, any real change is', () => {
+    expect(sameAlign(NO_ALIGN, { s: 1.0004, x: 0.00005, y: 0 })).toBe(true);
+    expect(sameAlign(NO_ALIGN, { s: 1.01, x: 0, y: 0 })).toBe(false);
+    expect(sameAlign(NO_ALIGN, { s: 1, x: 0.001, y: 0 })).toBe(false);
+    expect(sameAlign({ s: 1.2, x: 0.1, y: -0.05 }, { s: 1.2, x: 0.1, y: -0.049 })).toBe(false);
   });
 
   it('the chin line: a dragged one within range, else the old fixed one', () => {

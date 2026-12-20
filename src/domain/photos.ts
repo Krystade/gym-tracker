@@ -170,6 +170,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export const clampAlign = (a: Align): Align => ({ s: clamp(a.s, ...ALIGN_SCALE), x: clamp(a.x, -1, 1), y: clamp(a.y, -1, 1) });
 /** As stored: none for as taken, so an untouched photo's meta stays as it always was. */
 export const storedAlign = (a: Align): Align | undefined => (Math.abs(a.s - 1) < 1e-3 && Math.abs(a.x) < 1e-4 && Math.abs(a.y) < 1e-4 ? undefined : a);
+/** The same alignment, near enough: stepping past a photo left as it was writes nothing. */
+export const sameAlign = (a: Align, b: Align): boolean => Math.abs(a.s - b.s) < 1e-3 && Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4;
 /** What `m` is lined up over: the latest photo of its shot and framing from an earlier date. None: it's the first. */
 export function refOf(metas: readonly PhotoMeta[], m: PhotoMeta): PhotoMeta | null {
   let best: PhotoMeta | null = null;

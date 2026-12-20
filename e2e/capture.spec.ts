@@ -525,6 +525,8 @@ test('saved from further back than last time: Photos says so, Align opens on Aut
   expect(Math.abs(x - 5)).toBeLessThan(2);
   await expect(a.getByText('Over Jan 1')).toBeVisible();
   await a.getByRole('button', { name: 'Apply to set' }).click();
+  await expect(a.getByRole('status')).toHaveText(/^Applied to 6 photos from /); // the sheet stays open for each one's tweak
+  await a.getByRole('button', { name: 'Done' }).click();
   await expect(a).toHaveCount(0);
   await expect(page.getByText('Aligned 6 photos.')).toBeVisible();
   await expect(line).toHaveCount(0); // aligned: nothing left to say

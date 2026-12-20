@@ -799,6 +799,8 @@ details.builder[open] > summary { margin-bottom: 8px; }
 /* The action buttons sit below the image, not against it. */
 .photo-full img, .compare img { display: block; width: 100%; height: auto; border-radius: var(--r-md); background: var(--surface-2); }
 .photo-full { margin-bottom: 12px; }
+/* A photo's view: back and Adjust on one row above it, so Adjust is there without scrolling past the photo (owner 2026-12-19). */
+.photo-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .photo-ph { display: block; aspect-ratio: 3 / 4; border-radius: var(--r-md); background: var(--surface-2); }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .compare figure { margin: 0; display: grid; gap: 6px; }
