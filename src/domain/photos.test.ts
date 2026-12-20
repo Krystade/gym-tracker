@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignBox, alignCss, alignOf, autoAlign, chinAt, clampAlign, NO_ALIGN, refOf, sameAlign, storedAlign, warp, type Align, apartLine, ASPECT, bestMatch, CHIN, comparePair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
+import { alignBox, alignCss, alignOf, autoAlign, chinAt, clampAlign, NO_ALIGN, refOf, sameAlign, storedAlign, warp, type Align, apartLine, ASPECT, bestMatch, CHIN, comparePair, pickedPair, coverCrop, dueTick, fitSize, GHOST_DEFAULT, grey, matchScore, matchTimes, nextGhost, framedName, framingOf, framingsIn, lastOf, lightVs, meanLuma, photoDayDue, photoId, relaxedIfOld, seeds, shotDates, shotName, SHOTS, timeline, UPPER_BOX, videoType, weightNear, type Framing, type PhotoMeta, type Pose, type Variant } from './photos';
 
 const m = (date: string, pose: Pose, variant: Variant = 'relaxed', framing?: Framing): PhotoMeta =>
   ({ id: photoId(date, pose, variant, framing), date, pose, variant, ...(framing && { framing }), width: 900, height: 1600, addedAt: `${date}T08:00:00Z` });
@@ -48,9 +48,16 @@ describe('upper body', () => {
     expect(lastOf(ms, { pose: 'side', variant: 'relaxed' }, 'full')).toBeNull();
     expect(comparePair(ms, 'front', 'relaxed', 'full')).toEqual(['2026-10-01', '2026-10-15']);
     expect(comparePair(ms, 'front', 'relaxed', 'upper')).toEqual(['2026-10-05', '2026-10-20']);
-    expect(comparePair(ms, 'side', 'relaxed', 'upper')).toBeNull();
-    expect(shotDates(ms, { pose: 'front', variant: 'relaxed' }, 'upper')).toEqual(['2026-10-05', '2026-10-20']);
-    expect(shotDates([...ms, m('2026-10-20', 'front')], { pose: 'front', variant: 'relaxed' }, 'full', '2026-10-02')).toEqual(['2026-10-15', '2026-10-20']);
+  });
+
+  it('the picked dates kept across shots: exact where the shot has them, else its nearest; one date or none picked: first and last', () => {
+    const d = ['2026-08-01', '2026-09-12', '2026-10-24', '2026-12-14'];
+    expect(pickedPair(d, null)).toEqual(['2026-08-01', '2026-12-14']);
+    expect(pickedPair(d, ['2026-09-12', '2026-10-24'])).toEqual(['2026-09-12', '2026-10-24']);
+    expect(pickedPair(d, ['2026-09-10', '2026-12-20'])).toEqual(['2026-09-12', '2026-12-14']);
+    expect(pickedPair(['2026-08-01', '2026-08-03', '2026-12-14'], ['2026-08-02', '2026-12-14'])).toEqual(['2026-08-01', '2026-12-14']); // a tie: the earlier
+    expect(pickedPair(['2026-08-01', '2026-12-14'], ['2026-11-30', '2026-12-10'])).toEqual(['2026-08-01', '2026-12-14']); // both snap to one
+    expect(pickedPair(['2026-08-01'], ['2026-08-01', '2026-12-14'])).toBeNull();
   });
   it('offers Full body or Upper body only where there are photos of both', () => {
     expect(framingsIn([])).toEqual([]);

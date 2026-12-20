@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useDb } from '../state/profileDb';
-import { ALIGN_GRID, ALIGN_OFF, alignOf, ASPECT, comparePair, framedName, FRAMING_NAME, FRAMINGS, framingOf, framingsIn, photoDate, photoId, PHOTO_EVERY, POSES, refOf, shotDates, shotName, timeline, VARIANTS, weightNear, type Align, type Framing, type PhotoEvery, type PhotoMeta, type Shot } from '../domain/photos';
+import { ALIGN_GRID, ALIGN_OFF, alignOf, ASPECT, framedName, pickedPair, FRAMING_NAME, FRAMINGS, framingOf, framingsIn, photoDate, photoId, PHOTO_EVERY, POSES, refOf, shotDates, shotName, timeline, VARIANTS, weightNear, type Align, type Framing, type PhotoEvery, type PhotoMeta, type Shot } from '../domain/photos';
 import { localDate } from '../domain/ids';
 import { trend } from '../domain/body';
 import { fmtDate, fmtDay, plural } from '../domain/format';
@@ -125,7 +125,8 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
   }
 
   const dates = shotDates(photos.metas, cmp, cmpF);
-  const pair = pick && dates.includes(pick[0]) && dates.includes(pick[1]) ? pick : comparePair(photos.metas, cmp.pose, cmp.variant, cmpF);
+  // The dates picked once stay picked across poses and framings (owner 2026-12-20); a shot without one shows its nearest.
+  const pair = pickedPair(dates, pick);
 
   if (open) {
     const cur = photos.metas.find((m) => m.id === open.id) ?? open; // its alignment as it is now
@@ -201,8 +202,8 @@ export function PhotosScreen({ photos, backup, body, entries, today, shootFirst 
 
       <section className="card" aria-labelledby="cmp-h">
         <h2 id="cmp-h">Compare</h2>
-        <ShotChips label="Compare pose" shot={cmp} onPick={(s) => { setCmp(s); setPick(null); }}>
-          {both && <FramingChips label="Compare framing" value={cmpF} onPick={(f) => { setCmpView(f); setPick(null); }} />}
+        <ShotChips label="Compare pose" shot={cmp} onPick={setCmp}>
+          {both && <FramingChips label="Compare framing" value={cmpF} onPick={setCmpView} />}
         </ShotChips>
         {!pair ? <p className="muted">Two dates with a {shotName(cmp).toLowerCase()}{cmpF === 'upper' ? ' upper body' : ''} photo are needed to compare.</p> : (<>
           <div className="compare-pick">

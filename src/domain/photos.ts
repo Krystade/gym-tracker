@@ -251,6 +251,19 @@ export function comparePair(metas: PhotoMeta[], pose: Pose, variant: Variant, fr
   const dates = shotDates(metas, { pose, variant }, framing);
   return dates.length >= 2 ? [dates[0], dates.at(-1)!] : null;
 }
+/**
+ * The dates Compare shows for a shot, from the two he picked (owner 2026-12-20: picked once, kept across poses and framings):
+ * each picked date if this shot has it, else this shot's nearest date (the earlier on a tie). Snapping both to one date, or no
+ * pick: the first and last, as comparePair. Null with fewer than two dates.
+ */
+export function pickedPair(dates: readonly string[], pick: readonly [string, string] | null): [string, string] | null {
+  if (dates.length < 2) return null;
+  if (!pick) return [dates[0], dates.at(-1)!];
+  const gap = (d: string, p: string) => Math.abs(Date.parse(d) - Date.parse(p));
+  const near = (p: string) => dates.reduce((b, d) => (gap(d, p) < gap(b, p) ? d : b));
+  const [a, b] = [near(pick[0]), near(pick[1])];
+  return a === b ? [dates[0], dates.at(-1)!] : [a, b];
+}
 /** The framings there are photos in, full first: Photos offers Full body or Upper body only where there are both. */
 export const framingsIn = (metas: readonly PhotoMeta[]): Framing[] => FRAMINGS.filter((f) => metas.some((m) => framingOf(m) === f));
 

@@ -242,3 +242,19 @@ test('adjust from the top of Photos steps through every photo without leaving; b
   await page.getByRole('button', { name: '‹ Photos' }).click();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
 });
+
+test('compare: the dates picked once stay picked across poses; a pose without one shows its nearest, and back again it is exact', async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const d of ['2026-08-01', '2026-09-12', '2026-10-24']) await addPhoto(page, d, '#446');
+  for (const d of ['2026-08-01', '2026-09-14', '2026-10-24']) await addPhoto(page, d, '#545', 1, 'Side');
+  const cmp = page.getByRole('region', { name: 'Compare' });
+  const [before, after] = [cmp.getByRole('combobox', { name: 'Before' }), cmp.getByRole('combobox', { name: 'After' })];
+  await expect(before).toHaveValue('2026-08-01');
+  await before.selectOption('2026-09-12');
+  await cmp.getByRole('group', { name: 'Compare pose' }).getByRole('button', { name: 'Side' }).click();
+  await expect(before).toHaveValue('2026-09-14'); // Side has no Sep 12: its nearest
+  await expect(after).toHaveValue('2026-10-24');
+  await cmp.getByRole('group', { name: 'Compare pose' }).getByRole('button', { name: 'Front' }).click();
+  await expect(before).toHaveValue('2026-09-12');
+  await expect(after).toHaveValue('2026-10-24');
+});
