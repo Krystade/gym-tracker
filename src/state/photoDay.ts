@@ -7,13 +7,18 @@ import { getPref, setPref } from './prefs';
 
 const EVERY = 'photos:every', SNOOZE = 'photos:snooze';
 
+/** Told when "Not now" or how often changes, so the icon badge's count goes with the line (state/useGlance). */
+const subs = new Set<() => void>();
+const changed = () => { for (const f of subs) f(); };
+export const onPhotoDay = (f: () => void): (() => void) => { subs.add(f); return () => { subs.delete(f); }; };
+
 export function photoEvery(owner: string): PhotoEvery {
   const v = getPref<number>(owner, EVERY);
   return (PHOTO_EVERY as readonly number[]).includes(v ?? -1) ? (v as PhotoEvery) : PHOTO_EVERY_DEFAULT;
 }
-export const setPhotoEvery = (owner: string, every: PhotoEvery) => setPref(owner, EVERY, every === PHOTO_EVERY_DEFAULT ? undefined : every);
+export const setPhotoEvery = (owner: string, every: PhotoEvery) => { setPref(owner, EVERY, every === PHOTO_EVERY_DEFAULT ? undefined : every); changed(); };
 /** "Not now": the line stays away PHOTO_SNOOZE days, or till today's photos are in (then it's not due anyway). */
-export const snoozePhotoDay = (owner: string, today: string) => setPref(owner, SNOOZE, addDays(today, PHOTO_SNOOZE));
+export const snoozePhotoDay = (owner: string, today: string) => { setPref(owner, SNOOZE, addDays(today, PHOTO_SNOOZE)); changed(); };
 export const photoDaySnoozed = (owner: string): string | undefined => getPref<string>(owner, SNOOZE);
 
 /** Full body or Upper body (domain/photos FRAMINGS), as he last recorded: per profile, as each one's mirror is its own. */

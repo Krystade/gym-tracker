@@ -176,8 +176,12 @@ export function ThreadSheet({ me, friend, gyms, onClose, onViewLog, onChanged }:
       const c = await loadCloud();
       const [s] = await Promise.all([first ? friendState(c, me, friend.uid) : Promise.resolve(null), refreshThread(c, me, friend.uid)]);
       if (s) { setName(s.name); setDn(s.dn); setState({ friend: s.friend, muted: s.muted }); }
-      // Everything they sent is read now; the dots go at once, and the badge follows the news read again.
-      if (!s || s.friend) await markRead(c, me, friend.uid).then(() => patchFriendCache(me, (x) => readLocally(x, friend.uid))).catch(() => {});
+      // Everything they sent is read now: the dots and the icon's count go at once, before the account has it (that can take a
+      // while, and the app may be closed by then). If it never gets there, the news read next brings them back.
+      if (!s || s.friend) {
+        await patchFriendCache(me, (x) => readLocally(x, friend.uid));
+        await markRead(c, me, friend.uid).catch(() => {});
+      }
       changed.current();
     } catch (e) {
       // With the thread kept, it stays as it was, quietly; with nothing kept, say why it's empty.

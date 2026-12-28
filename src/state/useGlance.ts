@@ -12,7 +12,7 @@ import { activeProfileDb } from '../db/db';
 import { setDue } from '../push/badge';
 import { calFor, glanceState, saveGlance, setEventsProvider, subscribeGlance } from './glance';
 import { tappedLight } from './lightWeek';
-import { photoDaySnoozed, photoEvery } from './photoDay';
+import { onPhotoDay, photoDaySnoozed, photoEvery } from './photoDay';
 
 // The icon badge and the calendar feed (opt-in, More › Notifications), kept current for the person on screen: worked out a
 // moment after the log, the plan, the photos or the day change, and each time the app comes back to the front. The badge is
@@ -45,12 +45,13 @@ export function useGlance(d: GlanceData): void {
   const local = useSyncExternalStore(subscribeGlance, () => JSON.stringify(glanceState()));
   const badge = !!(JSON.parse(local) as ReturnType<typeof glanceState>).badge;
   const token = calFor(d.uid);
-  // Coming back to the front: everything again (a day may have turned, a photo snoozed on another screen).
+  // Coming back to the front, or a photo day put off: everything again (a day may have turned).
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const on = () => { if (document.visibilityState === 'visible') setTick((n) => n + 1); };
     document.addEventListener('visibilitychange', on);
-    return () => document.removeEventListener('visibilitychange', on);
+    const off = onPhotoDay(() => setTick((n) => n + 1));
+    return () => { document.removeEventListener('visibilitychange', on); off(); };
   }, []);
   const { entries, body, program, plans, profile, photos, gym, today, uid } = d;
   const deps = [entries, body, program, plans, profile, photos, gym, today, tick] as const;

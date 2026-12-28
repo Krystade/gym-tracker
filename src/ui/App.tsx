@@ -64,6 +64,7 @@ import { MoreSubScreen, MORE_TITLE, type MoreAt } from './MoreScreens';
 import type { Friend, FriendNews } from '../cloud/friends';
 import { loadCloud } from '../cloud/firebase';
 import { prefetchSoon, readAfterPush, refreshChangedThreads, refreshNews, useFriendNews } from '../state/friendCache';
+import { setUnread } from '../push/badge';
 import { syncBadge, syncMuted } from '../push/client';
 import { ThreadSheet, type ThreadWith } from './ThreadSheet';
 import { parseInvite, type Invite } from '../domain/invite';
@@ -123,6 +124,9 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
   const newsRev = useOwnBox(0);
   const bumpNews = useCallback(() => newsRev.set((n) => n + 1), [newsRev]);
   const waiting = news?.total ?? 0;
+  // The app icon says what Friends says, the moment it changes: a thread opened clears it without waiting for the news to be read
+  // again (the app is often closed before that lands), and signed out there's nothing to count.
+  useEffect(() => setUnread(waiting), [waiting]);
   const meNow = useRef(me);
   meNow.current = me;
   useEffect(() => {

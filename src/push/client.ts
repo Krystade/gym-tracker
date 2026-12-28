@@ -20,8 +20,6 @@ interface Local {
   device: string | null; prefs: PushPrefs | null; activity?: string; synced?: number; lost?: boolean;
   /** Friends muted on the account (friends docs), sent with the prefs so the Worker holds their pushes back. */
   muted?: string[];
-  /** The badge count last told to the Worker. */
-  badge?: number;
 }
 
 const KEY = 'gym-tracker:push';
@@ -84,7 +82,7 @@ export async function enablePush(reg: ServiceWorkerRegistration, goal: number): 
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() });
   const { id } = await register(sub);
   const prefs = withDefaults(load().prefs, goal);
-  save({ device: id, prefs, lost: false, synced: Date.now(), activity: undefined, badge: undefined });
+  save({ device: id, prefs, lost: false, synced: Date.now(), activity: undefined });
   await api('PUT', '/prefs', body(prefs));
 }
 
@@ -166,16 +164,28 @@ export function syncMuted(muted: string[]): void {
   if (WORKER_REACHABLE && l.device && l.prefs) void api('PUT', '/prefs', body(withDefaults(l.prefs, 2))).catch(() => {});
 }
 
+let telling = false, toTell: number | null = null;
 /**
  * The app icon's count: requests, gyms and unread pings and messages, as Friends counts them. Set on this phone, and told
- * to the Worker so its next push counts on from the truth rather than from the pushes it sent.
+ * to the Worker so its next push counts on from the truth rather than from the pushes it sent. Told every time, the same count
+ * as before too: the Worker has added one for each message since, rung or not, read in an open thread or not, so a 0 it was
+ * told once doesn't stand (it left counts on the icon with nothing behind them). One call at a time, and only the newest waits.
  */
 export function syncBadge(n: number): void {
   // The icon shows this plus what's due today when the opt-in icon badge is on (push/badge); the Worker hears the unread alone.
   setUnread(n);
-  const l = load();
-  if (!WORKER_REACHABLE || !l.device || l.badge === n) return;
-  api('POST', '/badge', { n }).then(() => save({ badge: n }), () => {});
+  if (!WORKER_REACHABLE || !load().device) return;
+  toTell = n;
+  if (!telling) void tell();
+}
+async function tell(): Promise<void> {
+  telling = true;
+  while (toTell != null) {
+    const n = toTell;
+    toTell = null;
+    await api('POST', '/badge', { n }).catch(() => {}); // offline: the next news read tells it
+  }
+  telling = false;
 }
 
 export const sendTest = () => api<{ status: number }>('POST', '/test', { sub: load().device });
