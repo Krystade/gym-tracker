@@ -1,5 +1,6 @@
 import { addDays, weekStart, weeklyMuscleSets } from './analytics';
 import type { BodyDay } from './body';
+import { isCardioEntry } from './cardio';
 import { PROGRAM_LIFTS } from './catalog';
 import { availableSet, type Gym } from './equipment';
 import { CAL_DAYS, type CalEvent } from './ics';
@@ -57,8 +58,8 @@ export function plannedToday(r: { verdict: { kind: string; why: string }; plan: 
   if (r.verdict.why === 'goal-met') return false;
   return r.plan ? r.plan.days[0]?.train === true : r.verdict.kind !== 'rest';
 }
-/** A lift session logged today (cardio and warm-ups don't make one, as the week's count reads it). */
-export const trainedOn = (entries: readonly SetEntry[], date: string) => entries.some((e) => e.date === date && weekDaySet(e));
+/** Trained that day, for the icon's count: a lift session, or cardio (owner, 2026-12-28; the week's goal still counts lifts alone). Warm-ups don't make one. */
+export const trainedOn = (entries: readonly SetEntry[], date: string) => entries.some((e) => e.date === date && (weekDaySet(e) || isCardioEntry(e)));
 
 /** A gym day planned today and not done yet: the plan as the day started (the log and plans before today). */
 export function gymDueToday(i: PlanIn): boolean {

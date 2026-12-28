@@ -59,7 +59,7 @@ describe('the icon badge', () => {
     expect(gymDueToday(planIn([]))).toBe(true);
     expect(gymDueToday(planIn(sets(TODAY, 'Barbell Curl', 1)))).toBe(false);
     expect(gymDueToday(planIn(sets(TODAY, 'Barbell Curl', 1, 17, { flags: ['warmup'] })))).toBe(true);
-    expect(gymDueToday(planIn(sets(TODAY, 'Treadmill', 1, 17, { flags: ['cardio'], weight: 0, reps: null, minutes: 20 } as Partial<SetEntry>)))).toBe(true);
+    expect(gymDueToday(planIn(sets(TODAY, 'Treadmill', 1, 17, { flags: ['cardio'], weight: 0, reps: null, minutes: 20 } as Partial<SetEntry>)))).toBe(false);
   });
   it('is not due once the week’s goal is met before today', () => {
     // Goal 2, met Monday and Tuesday: today's verdict is goal-met.
