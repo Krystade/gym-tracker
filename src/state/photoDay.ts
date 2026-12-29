@@ -7,7 +7,7 @@ import { getPref, setPref } from './prefs';
 
 const EVERY = 'photos:every', SNOOZE = 'photos:snooze';
 
-/** Told when "Not now" or how often changes, so the icon badge's count goes with the line (state/useGlance). */
+/** Told when "Not now" or how often changes, so the calendar feed goes with the line (state/useGlance). */
 const subs = new Set<() => void>();
 const changed = () => { for (const f of subs) f(); };
 export const onPhotoDay = (f: () => void): (() => void) => { subs.add(f); return () => { subs.delete(f); }; };

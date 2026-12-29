@@ -3,23 +3,23 @@ import { loadCloud } from '../cloud/firebase';
 import { publishFeed, readFeed } from '../cloud/calendar';
 import type { BodyDay } from '../domain/body';
 import type { Gym } from '../domain/equipment';
-import { badgeCount, calendarEvents, gymCtxOf, gymDueToday, quickSlots, type CalIn } from '../domain/glance';
-import { photoDayDue, type PhotoMeta } from '../domain/photos';
+import { calendarEvents, gymCtxOf, quickSlots, type CalIn } from '../domain/glance';
+import type { PhotoMeta } from '../domain/photos';
 import type { Profile } from '../domain/profile';
 import type { DayPlan, Program } from '../domain/program';
 import type { SetEntry } from '../domain/types';
 import { activeProfileDb } from '../db/db';
-import { setDue } from '../push/badge';
+import { record } from '../push/store';
 import { calFor, glanceState, saveGlance, setEventsProvider, subscribeGlance } from './glance';
 import { tappedLight } from './lightWeek';
 import { onPhotoDay, photoDaySnoozed, photoEvery } from './photoDay';
 
-// The icon badge and the calendar feed (opt-in, More › Notifications), kept current for the person on screen: worked out a
-// moment after the log, the plan, the photos or the day change, and each time the app comes back to the front. The badge is
-// this phone's; the feed is published only for the signed-in account's own person (`uid`).
+// The calendar feed (opt-in, More › Notifications), kept current for the person on screen: worked out a moment after the log,
+// the plan, the photos or the day change, and each time the app comes back to the front. The icon badge's switch is this
+// phone's; the feed is published only for the signed-in account's own person (`uid`).
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const BADGE_MS = 1500, PUBLISH_MS = 3000;
+const PUBLISH_MS = 3000;
 
 export interface GlanceData {
   entries: readonly SetEntry[]; body: readonly BodyDay[]; program: Program | null; plans: readonly DayPlan[];
@@ -62,18 +62,8 @@ export function useGlance(d: GlanceData): void {
     return () => setEventsProvider(null);
   }, [...deps, uid]);
 
-  useEffect(() => {
-    if (!badge) { setDue(0, today); return; }
-    const t = setTimeout(() => {
-      let n = 0;
-      try {
-        const i = inputOf({ entries, body, program, plans, profile, photos, gym, today, uid });
-        n = badgeCount({ gym: gymDueToday(i), photo: photoDayDue(photos, today, i.photoEvery, i.photoSnoozed) != null });
-      } catch { /* a count beside the app: never a reason to fail */ }
-      setDue(n, today);
-    }, BADGE_MS);
-    return () => clearTimeout(t);
-  }, [badge, ...deps]);
+  // For the service worker, which counts the gym reminder on the icon as it comes (push/badge).
+  useEffect(() => { void record('gymBadge', badge).catch(() => {}); }, [badge]);
 
   useEffect(() => {
     if (!token || !uid) return;

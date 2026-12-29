@@ -4,7 +4,7 @@ import {
 } from './payload';
 import { defaultPrefs, withDefaults } from './client';
 import { isRoute, parseOpen, tabOf } from './routes';
-import { dueFor } from './badge';
+import { iconCount, noteText, withPush, type Arrived, type Waiting } from './badge';
 import { onNotificationClick, onPush, type PushEventLike, type SwDeps } from './sw-push';
 
 const APP = 'https://krystade.github.io/gym-tracker/';
@@ -177,24 +177,37 @@ describe('service worker push', () => {
     expect(win.postMessage).toHaveBeenCalledWith({ type: 'push', kind: 'test', route: null });
   });
 
-  it('a push’s unread count gets the icon badge’s due-today count on top; another day’s, a failed read or none adds nothing', async () => {
-    const push = (badge: string | null) => ({ data: { json: () => ({ notification: { title: 't', body: 'b', ...(badge != null && { app_badge: badge }), data: { kind: 'message' } } }), text: () => '' } });
-    const f = fakes();
-    onPush({ ...push('3'), waitUntil: f.waitUntil }, { ...f.d, due: async () => 2 });
-    await f.waits[0];
-    expect(f.d.setBadge).toHaveBeenCalledWith(5);
-    const g = fakes();
-    onPush({ ...push('3'), waitUntil: g.waitUntil }, { ...g.d, due: async () => { throw new Error('idb'); } });
-    await g.waits[0];
-    expect(g.d.setBadge).toHaveBeenCalledWith(3);
-    // A push with no count leaves the badge as it was.
-    const h = fakes();
-    onPush({ ...push(null), waitUntil: h.waitUntil }, { ...h.d, due: async () => 2 });
-    await h.waits[0];
-    expect(h.d.setBadge).not.toHaveBeenCalled();
-    expect(dueFor({ date: '2026-12-09', n: 2 }, '2026-12-09')).toBe(2);
-    expect(dueFor({ date: '2026-12-08', n: 2 }, '2026-12-09')).toBe(0);
-    expect(dueFor(undefined, '2026-12-09')).toBe(0);
+  it('sets the icon to what waits with the push in; a failed read gives the push’s own count, and one that isn’t counted leaves it', async () => {
+    const run = async (badge: string | null, count: SwDeps['count']) => {
+      const order: string[] = [];
+      const f = fakes([{ focus: async () => {}, postMessage: () => { order.push('told'); } }]);
+      f.d.setBadge.mockImplementation(async () => { order.push('icon'); });
+      onPush({ data: { json: () => ({ notification: { title: 'jake', body: 'hi', ...(badge != null && { app_badge: badge }), data: { kind: 'message', route: 'friend.u1' } } }), text: () => '' }, waitUntil: f.waitUntil }, { ...f.d, count });
+      await f.waits[0];
+      return { f, order };
+    };
+    const count = vi.fn(async () => 5);
+    const a = await run('3', count);
+    expect(a.f.d.setBadge).toHaveBeenCalledWith(5);
+    expect(count).toHaveBeenCalledWith(expect.objectContaining({ kind: 'message', badge: 3, title: 'jake', body: 'hi', route: 'friend.u1' }));
+    // The app on screen clears the icon when it's told, so it's told after.
+    expect(a.order).toEqual(['icon', 'told']);
+    expect((await run('3', async () => { throw new Error('idb'); })).f.d.setBadge).toHaveBeenCalledWith(3);
+    expect((await run(null, async () => null)).f.d.setBadge).not.toHaveBeenCalled();
+  });
+
+  it('counts what came since the app was open: friends as the Worker counts them, the gym reminder only when switched on', () => {
+    const p = (x: Partial<Arrived>): Arrived => ({ kind: 'message', badge: 1, at: 1, title: 'jake', body: 'leg day?', route: 'friend.u1', ...x });
+    const remind = p({ kind: 'remind', badge: null, at: 2, title: 'Gym today', body: 'Nothing logged yet', route: 'today' });
+    expect(withPush(undefined, remind, false)).toBeNull();
+    expect(withPush(undefined, p({ kind: 'rest', badge: null }), true)).toBeNull();
+    const one = withPush(undefined, p({}), true) as Waiting;
+    expect([iconCount(one), noteText(one)]).toEqual([1, { title: 'jake', body: 'leg day?' }]);
+    const two = withPush(one, remind, true) as Waiting;
+    expect([iconCount(two), noteText(two)]).toEqual([2, { title: 'While you were away', body: 'Gym today · jake' }]);
+    // The reminder stays counted under the next friend's push, and a friend is named once.
+    const three = withPush(two, p({ badge: 2, at: 3, body: 'or arms' }), true) as Waiting;
+    expect([iconCount(three), noteText(three).body]).toEqual([3, 'jake · Gym today']);
   });
 
   it('what it shows keeps the tap’s place, `navigate`, as the declarative notification it replaces had it', async () => {

@@ -6,9 +6,8 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { clientsClaim } from 'workbox-core';
 import { onNotificationClick, onPush, type PushEventLike, type SwDeps } from './push/sw-push';
-import { read, record } from './push/store';
-import { dueFor } from './push/badge';
-import { localDate } from './domain/ids';
+import { change, read, record } from './push/store';
+import { iconCount, withPush } from './push/badge';
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -25,7 +24,11 @@ const deps = (): SwDeps => ({
   record,
   scope: self.registration.scope,
   tags: () => read('tags'),
-  due: async () => dueFor(await read('due'), localDate(new Date())),
+  count: async (p) => {
+    const gymOn = p.kind === 'remind' && !!(await read('gymBadge'));
+    const w = await change('waiting', (was) => withPush(was, p, gymOn));
+    return w && iconCount(w);
+  },
 });
 self.addEventListener('push', (e) => onPush(e as unknown as PushEventLike, deps()));
 self.addEventListener('notificationclick', (e) => onNotificationClick(e, deps()));

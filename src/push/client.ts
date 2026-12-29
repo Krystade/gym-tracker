@@ -1,7 +1,6 @@
 import { loadCloud } from '../cloud/firebase';
 import { PUSH_ON, VAPID_PUBLIC_KEY, WORKER_REACHABLE, WORKER_URL } from './config';
 import type { Activity } from './activity';
-import { setUnread } from './badge';
 
 // The app's side of push: subscribing this phone, the preferences, and the calls the rest timer and the log make.
 // Nothing here runs unless config.ts names a Worker; until this phone is turned on, nothing calls it.
@@ -164,26 +163,21 @@ export function syncMuted(muted: string[]): void {
   if (WORKER_REACHABLE && l.device && l.prefs) void api('PUT', '/prefs', body(withDefaults(l.prefs, 2))).catch(() => {});
 }
 
-let telling = false, toTell: number | null = null;
+let telling = false, again = false;
 /**
- * The app icon's count: requests, gyms and unread pings and messages, as Friends counts them. Set on this phone, and told
- * to the Worker so its next push counts on from the truth rather than from the pushes it sent. Told every time, the same count
- * as before too: the Worker has added one for each message since, rung or not, read in an open thread or not, so a 0 it was
- * told once doesn't stand (it left counts on the icon with nothing behind them). One call at a time, and only the newest waits.
+ * The app is open, so the icon counts nothing (push/badge): the Worker starts its count over, and its next push says 1. Told
+ * each time, not only once: it has added one for each thing since, rung or not. One call at a time, and at most one waits.
  */
-export function syncBadge(n: number): void {
-  // The icon shows this plus what's due today when the opt-in icon badge is on (push/badge); the Worker hears the unread alone.
-  setUnread(n);
+export function tellSeen(): void {
   if (!WORKER_REACHABLE || !load().device) return;
-  toTell = n;
+  again = true;
   if (!telling) void tell();
 }
 async function tell(): Promise<void> {
   telling = true;
-  while (toTell != null) {
-    const n = toTell;
-    toTell = null;
-    await api('POST', '/badge', { n }).catch(() => {}); // offline: the next news read tells it
+  while (again) {
+    again = false;
+    await api('POST', '/badge', { n: 0 }).catch(() => {}); // offline: the next open or news read tells it
   }
   telling = false;
 }

@@ -1,6 +1,7 @@
 import { noteOf } from './payload';
 import { tagNote } from '../domain/friendNames';
 import { isRoute, parseOpen } from './routes';
+import type { Arrived } from './badge';
 import type { PushRecords } from './store';
 
 // The service worker's push and notificationclick handlers, written against the few things they touch so tests can fake them.
@@ -15,8 +16,8 @@ export interface SwDeps {
   scope: string;
   /** Your private tags for friends, by uid (push/store, kept by state/friendCache); none in tests that don't need them. */
   tags?: () => Promise<Record<string, string> | undefined>;
-  /** What's due today for the opt-in icon badge (push/badge dueFor), 0 when it's off or kept for another day. */
-  due?: () => Promise<number>;
+  /** Keeps what came for the app's next open (push/badge withPush): the icon's count with it in, null when it isn't counted. */
+  count?: (p: Arrived) => Promise<number | null>;
 }
 interface ExtendableEvent { waitUntil(p: Promise<unknown>): void }
 export interface PushEventLike extends ExtendableEvent {
@@ -88,16 +89,21 @@ export function onPush(e: PushEventLike, d: SwDeps): void {
     body: n.body, data: n.data, ...(n.lang && { lang: n.lang }), navigate: `${d.scope}#open=${isRoute(n.data.route) ? n.data.route : 'today'}`,
   };
   // Shown at once, unless it's a friend's: then after a look at your tags (never longer than TAGS_WAIT_MS).
+  const named = friend ? tagged(n, d).catch(() => n) : Promise.resolve(n);
   const shown = friend
-    ? tagged(n, d).catch(() => n).then((t) => d.registration.showNotification(t.title, { ...options, body: t.body }))
+    ? named.then((t) => d.registration.showNotification(t.title, { ...options, body: t.body }))
     : d.registration.showNotification(n.title, options);
   // The rest is bookkeeping: none of it may stop the notification, so each failure is its own.
-  const extras = Promise.allSettled([
-    // A push's count is friends' unread; the opt-in icon badge's due-today count (push/badge) goes on top of it.
-    n.badge != null ? (d.due?.().catch(() => 0) ?? Promise.resolve(0)).then((x) => d.setBadge(n.badge! + x)) : Promise.resolve(),
-    d.record('lastPush', { at: Date.now(), kind: n.data.kind ?? null }),
-    d.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => { for (const w of ws) w.postMessage({ type: 'push', kind: n.data.kind ?? null, route: n.data.route ?? null }); }),
-  ]);
+  const at = Date.now(), kind = n.data.kind ?? null, badge = n.badge ?? null;
+  const icon = named
+    .then((t) => d.count?.({ kind, badge, at, title: t.title, body: t.body, route: isRoute(n.data.route) ? n.data.route : 'today' }) ?? badge)
+    .catch(() => badge)
+    .then((x) => (x != null ? d.setBadge(x) : undefined));
+  // Open windows hear of it last: one on screen clears the icon, so the count has to be there by then.
+  const extras = Promise.allSettled([icon, d.record('lastPush', { at, kind })])
+    .then(() => d.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    .then((ws) => { for (const w of ws) w.postMessage({ type: 'push', kind, route: n.data.route ?? null }); })
+    .catch(() => {});
   e.waitUntil(Promise.all([shown, extras]));
 }
 

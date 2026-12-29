@@ -47,6 +47,7 @@ import { localDate } from '../domain/ids';
 import { TodayScreen } from './TodayScreen';
 import { askForLift, RestBanner } from './RestTimer';
 import { TestBanner } from './TestBanner';
+import { hideIconNote, IconNote, iconSeen } from './IconNote';
 import { closeSheets } from './useSheet';
 import { LogScreen, isLogView, type LogView } from './LogScreen';
 import { BuddiesScreen, heldOf, nameOf } from './BuddiesScreen';
@@ -64,8 +65,8 @@ import { MoreSubScreen, MORE_TITLE, type MoreAt } from './MoreScreens';
 import type { Friend, FriendNews } from '../cloud/friends';
 import { loadCloud } from '../cloud/firebase';
 import { prefetchSoon, readAfterPush, refreshChangedThreads, refreshNews, useFriendNews } from '../state/friendCache';
-import { setUnread } from '../push/badge';
-import { syncBadge, syncMuted } from '../push/client';
+import type { Route } from '../push/payload';
+import { syncMuted } from '../push/client';
 import { ThreadSheet, type ThreadWith } from './ThreadSheet';
 import { parseInvite, type Invite } from '../domain/invite';
 import { useOpenRoute, usePushSync } from '../push/usePush';
@@ -124,15 +125,13 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
   const newsRev = useOwnBox(0);
   const bumpNews = useCallback(() => newsRev.set((n) => n + 1), [newsRev]);
   const waiting = news?.total ?? 0;
-  // The app icon says what Friends says, the moment it changes: a thread opened clears it without waiting for the news to be read
-  // again (the app is often closed before that lands), and signed out there's nothing to count.
-  useEffect(() => setUnread(waiting), [waiting]);
   const meNow = useRef(me);
   meNow.current = me;
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       const d = e.data as { type?: string; kind?: string | null; route?: string | null } | null;
       if (d?.type !== 'push') return;
+      iconSeen();
       bumpNews();
       // The friend it's about: their thread is read again now, so it's there when you open it.
       if (meNow.current) void readAfterPush(meNow.current, d.kind, d.route).catch(() => {});
@@ -156,7 +155,8 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
   const closeAll = () => { setExercise(null); setProgramOpen(false); setPhotosOpen(false); setPasteOpen(false); setGymOpen(false); setPrioOpen(false); setMoreAt(null); };
   const [recapAt, setRecapAt] = useState(0);
   // A notification tap: its screen, with nothing on top.
-  useOpenRoute((r) => {
+  const goRoute = (r: Route) => {
+    hideIconNote();
     setViewing(null); setComparing(false); closeAll();
     setTab(tabOf(r)); window.scrollTo(0, 0);
     // The app just came up from a tap: the fixed bars go where the screen is, whatever iOS restored (ui/viewportPin).
@@ -169,7 +169,8 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
     if (r === 'review') setMoreAt('review');
     // A friend's push opens their thread: one tap to answer with a ping.
     setThread(r.startsWith('friend.') ? { uid: r.slice('friend.'.length) } : null);
-  });
+  };
+  useOpenRoute(goRoute);
   const [date, setDate] = useState(() => localDate(new Date()));
   // The day Today logs to, when it isn't today (a forgotten set); cleared on any profile switch, so a past day never resurfaces.
   const pid = people.active!.id;
@@ -212,6 +213,8 @@ function Shell({ people, gyms }: { people: PeopleStore; gyms: GymsStore }) {
       <RestBanner onGo={(lift) => { closeSheets(); setThread(null); setViewing(null); setComparing(false); closeAll(); setTour(false); setLogDay(null); setTab('today'); askForLift(lift); }} />
       {/* A test set's result, over any screen for 6 s (a tap keeps it): ui/TestBanner. */}
       <TestBanner />
+      {/* What the app icon's number was for, once, as the app opens: ui/IconNote. */}
+      <IconNote onGo={goRoute} />
       <nav className="tabs" aria-label="Sections">
         {TABS.map(([t, label]) => (
           <button key={t} data-tour={t} aria-current={current(t) ? 'page' : undefined} onClick={() => { setTab(t); setViewing(null); setComparing(false); if (t === 'today') setLogDay(null); closeAll(); }}>
@@ -379,7 +382,7 @@ function NewsReader({ uid, rev, newsAt }: { uid: string; rev: Box<number>; newsA
     void loadCloud().then(async (c) => {
       const news = await refreshNews(c, uid);
       if (!live) return;
-      syncBadge(news.total); syncMuted(news.muted);
+      iconSeen(); syncMuted(news.muted);
       // A friend sent something since their thread was read (a push while the app was away): read it now.
       await refreshChangedThreads(c, uid);
     }).catch(() => {});

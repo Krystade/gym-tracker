@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./config', () => ({ PUSH_ON: true, VAPID_PUBLIC_KEY: '', WORKER_REACHABLE: true, WORKER_URL: 'https://worker.test' }));
 vi.mock('../cloud/firebase', () => ({ loadCloud: async () => ({ auth: { authStateReady: async () => {}, currentUser: { getIdToken: async () => 'token' } } }) }));
 
-const { restPush, syncBadge } = await import('./client');
+const { restPush, tellSeen } = await import('./client');
 
 describe('the rest timer’s lock-screen alert', () => {
   const fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
@@ -40,25 +40,27 @@ describe('the unread count told to the Worker', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('is told again when it is 0 as before: messages read as they came had been counted since', async () => {
-    syncBadge(0);
+  it('is told 0 at every open: what came since had been counted there', async () => {
+    tellSeen();
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    worker += 3; // three messages, read in the open thread
+    worker += 3;
     await new Promise((r) => setTimeout(r));
-    syncBadge(0);
+    tellSeen();
     await vi.waitFor(() => expect(worker).toBe(0));
   });
 
-  it('ends on the newest count, however slow the one before it', async () => {
+  it('one call at a time, and at most one waits', async () => {
     let free = () => {};
-    fetch.mockImplementationOnce(async (_u, init) => { await new Promise<void>((r) => { free = r; }); worker = JSON.parse(init.body!).n; return { ok: true, json: async () => ({}) }; });
-    syncBadge(1);
+    fetch.mockImplementationOnce(async () => { await new Promise<void>((r) => { free = r; }); return { ok: true, json: async () => ({}) }; });
+    tellSeen();
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    syncBadge(2);
-    syncBadge(0);
+    tellSeen();
+    tellSeen();
     await new Promise((r) => setTimeout(r, 20));
+    expect(fetch).toHaveBeenCalledTimes(1);
     free();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2)); // the 2 in between is never sent
-    await vi.waitFor(() => expect(worker).toBe(0));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

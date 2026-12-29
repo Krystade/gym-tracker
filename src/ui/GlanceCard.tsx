@@ -5,7 +5,7 @@ import { badgeSupported } from '../push/badge';
 import { calFor, currentEvents, glanceState, saveGlance, subscribeGlance, type GlanceLocal } from '../state/glance';
 
 // A Home Screen web app can't have widgets (owner, 2026-12-07): two glanceable stand-ins, both off until turned on here, under
-// Notifications. The icon badge counts what's due today (state/useGlance); the calendar feed puts the next two weeks' gym and
+// Notifications. The icon badge counts the gym reminder when it comes (push/badge); the calendar feed puts the next two weeks' gym and
 // photo days in his calendar (cloud/calendar, served by the Worker). Rows as the Notifications card's.
 
 type Perm = NotificationPermission;
@@ -83,7 +83,7 @@ export function GlanceCard({ signedIn, uid }: { /** The signed-in account is thi
     <section className="card notify" aria-labelledby="glance-h">
       <h2 id="glance-h">Badge and calendar</h2>
       <label className="check"><input type="checkbox" checked={(wantBadge ?? !!g.badge) && canBadge} disabled={!canBadge} onChange={(e) => void badge(e.target.checked)} />
-        <span>Icon badge<br /><span className="muted small">A count on the app icon: 1 for a gym day with no lifts or cardio yet, 1 for progress photos due.</span></span></label>
+        <span>Icon badge<br /><span className="muted small">Adds 1 to the app icon when your workout reminder comes. Opening the app clears it.</span></span></label>
       {!canBadge ? <p className="muted small">This browser can’t show a badge on the app icon.</p>
         : perm === 'denied' && <p className="muted small">The badge needs notifications allowed: iPhone Settings → Notifications → Gym Tracker.</p>}
       <label className="check"><input type="checkbox" checked={want ?? !!token} disabled={!signedIn || !uid || busy} onChange={(e) => calendar(e.target.checked)} />

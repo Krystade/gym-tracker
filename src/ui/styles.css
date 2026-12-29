@@ -160,6 +160,13 @@ button + p, .form-actions + p, .photo-add + p, p.warn { margin-top: 10px; }
 .tb-bar { display: block; height: 3px; border-radius: 2px; background: var(--fill-2); margin-top: 8px; overflow: hidden; }
 .tb-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left; animation: test-banner-bar linear both; }
 .tb-close { flex: none; width: 44px; height: 44px; min-height: 44px; margin: -10px -12px -10px 0; padding: 0; border-radius: 22px; background: none; color: var(--text-2); }
+/* What the icon's number was for, on opening the app (ui/IconNote): the same banner, the number as the icon wore it. */
+.icon-note-n {
+  flex: none; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px;
+  background: #ff3b30; color: #fff; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.icon-note .tb-words b, .icon-note .tb-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.icon-note .tb-detail { -webkit-line-clamp: 2; }
 @keyframes test-banner-in { from { translate: 0 calc(-100% - var(--sat) - 16px); } }
 @keyframes test-banner-out { to { translate: 0 calc(-100% - var(--sat) - 16px); } }
 @keyframes test-banner-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

@@ -1,10 +1,8 @@
 import { addDays, weekStart, weeklyMuscleSets } from './analytics';
 import type { BodyDay } from './body';
-import { isCardioEntry } from './cardio';
 import { PROGRAM_LIFTS } from './catalog';
 import { availableSet, type Gym } from './equipment';
 import { CAL_DAYS, type CalEvent } from './ics';
-import { weekDaySet } from './learn/readiness';
 import { startsOf } from './learn/remind';
 import { kneePlan } from './learn/rest';
 import { readinessPlanned, slotVolume } from './learn/schedule';
@@ -20,8 +18,8 @@ import { sessionMinutes, usualMinutes } from './timing';
 import type { SetEntry } from './types';
 import { goalsFor } from './weekGoal';
 
-// The glanceable substitutes for widgets (opt-in, More › Notifications): the app icon's count of what's due today, and the
-// calendar feed's events for the next CAL_DAYS days. Both read the app's own logic: the week plan Today's READY tile reads
+// The glanceable substitutes for widgets (opt-in, More › Notifications): the calendar feed's
+// events for the next CAL_DAYS days (the app icon's count is push/badge). They read the app's own logic: the week plan Today's READY tile reads
 // (learn/schedule), and the photo-day line's due rule (photos.photoDayDue). Nothing here leaves the phone but titles and times.
 
 type Vol = Partial<Record<Muscle, number>>;
@@ -52,24 +50,6 @@ const planOf = (i: PlanIn) => readinessPlanned({
   entries: i.entries, body: i.body, weeklyGoal: i.profile.weeklyGoal, setGoal: goalsFor(i.profile, i.entries)(i.today).sets, program: i.program,
   plans: i.plans, quick: i.quick, today: i.today, tz: i.tz, tapped: i.tapped, profile: i.profile,
 });
-
-/** The plan's say on today, as the READY tile read it this morning: a training day, and not met already. */
-export function plannedToday(r: { verdict: { kind: string; why: string }; plan: { days: readonly { train: boolean }[] } | null }): boolean {
-  if (r.verdict.why === 'goal-met') return false;
-  return r.plan ? r.plan.days[0]?.train === true : r.verdict.kind !== 'rest';
-}
-/** Trained that day, for the icon's count: a lift session, or cardio (owner, 2026-12-28; the week's goal still counts lifts alone). Warm-ups don't make one. */
-export const trainedOn = (entries: readonly SetEntry[], date: string) => entries.some((e) => e.date === date && (weekDaySet(e) || isCardioEntry(e)));
-
-/** A gym day planned today and not done yet: the plan as the day started (the log and plans before today). */
-export function gymDueToday(i: PlanIn): boolean {
-  if (trainedOn(i.entries, i.today)) return false;
-  const before = { ...i, entries: i.entries.filter((e) => e.date < i.today), plans: i.plans.filter((p) => p.date < i.today) };
-  return plannedToday(planOf(before));
-}
-
-/** The icon's count: one for a gym day not done yet, one for progress photos due. */
-export const badgeCount = (due: { gym: boolean; photo: boolean }): number => (due.gym ? 1 : 0) + (due.photo ? 1 : 0);
 
 /**
  * The photo days in the next `days` days: the first day the photo-day line is due (photoDayDue, so "Not now" and how often are

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './analytics';
 import {
-  badgeCount, behindMuscles, calendarEvents, DEFAULT_MINUTES, gymDueToday, gymTitle, PHOTO_MARGIN, PHOTO_TITLE, photoDueDates, photoStart, plannedToday, usualLength, usualStart,
+  behindMuscles, calendarEvents, DEFAULT_MINUTES, gymTitle, PHOTO_MARGIN, PHOTO_TITLE, photoDueDates, photoStart, usualLength, usualStart,
   type CalIn, type PlanIn,
 } from './glance';
 import { parseEvents, CAL_DAYS } from './ics';
@@ -12,7 +12,7 @@ import { defaultProfile, type Profile, type Tier } from './profile';
 import type { Program, Slot } from './program';
 import type { SetEntry } from './types';
 
-// The icon badge's count and the calendar feed's events (domain/glance). Synthetic logs only; no personal data.
+// The calendar feed's events (domain/glance). Synthetic logs only; no personal data.
 
 const TODAY = '2026-12-09'; // a Wednesday
 /** `n` sets of a lift on `date` from `hh`:00 UTC, three minutes apart. */
@@ -38,34 +38,7 @@ const planIn = (entries: SetEntry[], extra: Partial<PlanIn> = {}): PlanIn => ({
 });
 const photo = (date: string): PhotoMeta => ({ id: `p-${date}`, date, pose: 'front', variant: 'relaxed', width: 3, height: 4, addedAt: `${date}T08:00:00Z` });
 
-describe('the icon badge', () => {
-  it('counts one for a gym day due and one for photos due', () => {
-    expect(badgeCount({ gym: false, photo: false })).toBe(0);
-    expect(badgeCount({ gym: true, photo: false })).toBe(1);
-    expect(badgeCount({ gym: false, photo: true })).toBe(1);
-    expect(badgeCount({ gym: true, photo: true })).toBe(2);
-  });
-  it('reads the plan as the READY tile does: a training day, not a met goal or a rest day', () => {
-    const go = { kind: 'go', why: 'plan' };
-    expect(plannedToday({ verdict: go, plan: { days: [{ train: true }] } })).toBe(true);
-    expect(plannedToday({ verdict: { kind: 'rest', why: 'plan-rest' }, plan: { days: [{ train: false }] } })).toBe(false);
-    expect(plannedToday({ verdict: { kind: 'go', why: 'goal-met' }, plan: { days: [{ train: true }] } })).toBe(false);
-    // No plan (the planner failed): the verdict alone.
-    expect(plannedToday({ verdict: go, plan: null })).toBe(true);
-    expect(plannedToday({ verdict: { kind: 'rest', why: 'plan-rest' }, plan: null })).toBe(false);
-  });
-  it('a gym day is due until a lift set is logged today; cardio or a warm-up alone leaves it due', () => {
-    // Nothing logged yet: a layoff, always a go, so today trains.
-    expect(gymDueToday(planIn([]))).toBe(true);
-    expect(gymDueToday(planIn(sets(TODAY, 'Barbell Curl', 1)))).toBe(false);
-    expect(gymDueToday(planIn(sets(TODAY, 'Barbell Curl', 1, 17, { flags: ['warmup'] })))).toBe(true);
-    expect(gymDueToday(planIn(sets(TODAY, 'Treadmill', 1, 17, { flags: ['cardio'], weight: 0, reps: null, minutes: 20 } as Partial<SetEntry>)))).toBe(false);
-  });
-  it('is not due once the week’s goal is met before today', () => {
-    // Goal 2, met Monday and Tuesday: today's verdict is goal-met.
-    const log = [...sets('2026-12-07', 'Barbell Curl'), ...sets('2026-12-08', 'Lateral Raise'), ...sets('2026-12-01', 'Barbell Curl'), ...sets('2026-12-03', 'Lateral Raise')];
-    expect(gymDueToday(planIn(log, { profile: profile(2) }))).toBe(false);
-  });
+describe('photo days', () => {
   it('photos are due as the photo-day line says (photoDayDue)', () => {
     const metas = [photo('2026-11-25')];
     expect(photoDayDue(metas, TODAY, 14) != null).toBe(true);
