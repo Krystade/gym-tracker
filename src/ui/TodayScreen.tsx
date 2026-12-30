@@ -298,7 +298,15 @@ export function TodayScreen({ me, who, store, settings, programs, body, gyms, pr
   const completesPlan = isToday && programs.program && plan
     ? (after: SetEntry[]) => leftToDo(programs.program!, plan, store.entries).length > 0 && leftToDo(programs.program!, plan, after).length === 0
     : undefined;
-  const onPlanDone = (resume: () => void) => offerFinish({ resume, finish: () => { markFinished(owner, date, { done: Date.now() }); setFinishRev((n) => n + 1); } });
+  const onPlanDone = (resume: () => void) => offerFinish({ resume, finish: () => { markFinished(owner, date, { done: Date.now() }); toSummary.current = true; setFinishRev((n) => n + 1); } });
+  // Finish is tapped down at the last lift's card: the summary is brought up (owner, 2026-12-29). Not when it closes by itself.
+  const toSummary = useRef(false);
+  useEffect(() => {
+    if (!toSummary.current) return;
+    toSummary.current = false;
+    const card = document.querySelector<HTMLElement>('.finish-card');
+    if (card) glideTo(card, { watch: inner.current });
+  }, [finishRev]);
   const addMore = () => { markFinished(owner, date, { more: Date.now() }); setFinishRev((n) => n + 1); setPlanOpen(true); };
   // A session before today's that closed by itself while the app was away: its summary waits for the next open, until dismissed
   // or today's first set (a week back at most).

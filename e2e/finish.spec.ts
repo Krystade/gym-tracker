@@ -132,6 +132,20 @@ test('Finish: the summary in the plan’s place; Add more brings the plan back, 
   await expect(bar(page)).toHaveCount(0);
 });
 
+test('Finish tapped down the page brings the summary up to the top of the screen', async ({ page }) => {
+  await start(page);
+  const { card, sets } = await planOfOne(page);
+  await doThePlan(page, card, sets);
+  await expect(bar(page)).toBeVisible();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const top = () => summary(page).evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(top).toBeLessThan(-100);
+  await bar(page).getByRole('button', { name: 'Finish' }).click();
+  await expect(summary(page).getByRole('heading', { level: 2 })).toHaveText('Workout done · Day A');
+  await expect.poll(async () => { await page.clock.runFor(100); return Math.abs((await top()) - 8); }).toBeLessThan(3);
+  await page.screenshot({ path: 'screenshots/finish-scrolled.png' });
+});
+
 test('with no plan: no Finish bar; left alone the session closes once it has gone quiet, and a set after opens it again', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Add exercise' }).click();
